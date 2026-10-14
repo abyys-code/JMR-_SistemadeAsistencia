@@ -1,0 +1,171 @@
+<?php
+namespace App\Models;
+use App\Core\Database;
+use App\Core\HttpException;
+use App\Services\StudentInput;
+use PDO;
+use PDOException;
+
+class Student extends BaseModel
+{
+    public function __construct(?PDO $connection = null) { $this->db = $connection ?? Database::getConnection(); }
+    private function query(string $sql, array $params = []): array
+    {
+        $stmt=$this->db->prepare($sql); $stmt->execute($params); return $stmt->fetchAll();
+    }
+    private function execute(string $sql, array $params = []): void { $stmt=$this->db->prepare($sql); $stmt->execute($params); }
+    public function catalog(): array
+    {
+        $years=$this->query('SELECT id,anio,fecha_inicio,fecha_fin,estado FROM anios_escolares ORDER BY anio DESC');
+        $current=[]; $today=date('Y-m-d');
+        foreach ($years as &$year) {
+            $year['permite_matricula']=(int)$year['estado']===1 && $year['fecha_inicio'] <= $year['fecha_fin'] && $year['fecha_fin'] >= $today;
+            if ((int)$year['estado']===1 && $year['fecha_inicio']<=$today && $year['fecha_fin']>=$today) $current[]=(int)$year['id'];
+        }
+        unset($year);
+        return ['anios'=>$years,'anio_vigente_id'=>count($current)===1 ? $current[0] : null,
+            'niveles'=>$this->query('SELECT id,nombre FROM niveles ORDER BY nombre'),
+            'grados'=>$this->query('SELECT id,nivel_id,nombre FROM grados ORDER BY nombre'),
+            'secciones'=>$this->query('SELECT id,grado_id,nombre FROM secciones ORDER BY nombre')];
+    }
+    public function listing(array $filters): array
+    {
+        $page=isset($filters['page']) ? StudentInput::id($filters['page'],'página') : 1;
+        $year=empty($filters['anio_escolar_id']) ? 0 : StudentInput::id($filters['anio_escolar_id'],'año');
+        $params=[$year]; $where=' WHERE 1=1';
+        if ($year) $where.=' AND m.id IS NOT NULL';
+        if (!empty($filters['q'])) {
+            $q=StudentInput::text($filters,'q',100); $q=str_replace(['!','%','_'],['!!','!%','!_'],$q);
+            $where.=" AND (CONCAT(p.nombres,' ',p.apellidos) LIKE ? ESCAPE '!' OR p.numero_documento LIKE ? ESCAPE '!' OR e.codigo_estudiante LIKE ? ESCAPE '!')";
+            array_push($params,'%'.$q.'%','%'.$q.'%','%'.$q.'%');
+        }
+        if (!empty($filters['estado'])) {
+            if (!in_array($filters['estado'],['ACTIVO','INACTIVO'],true)) throw new HttpException('Estado de estudiante inválido.');
+            $where.=' AND e.estado=?'; $params[]=$filters['estado'];
+        }
+        foreach (['nivel_id'=>'n.id','grado_id'=>'g.id','seccion_id'=>'s.id'] as $key=>$column) if (!empty($filters[$key])) { $where.=" AND $column=?"; $params[]=StudentInput::id($filters[$key],$key); }
+        $from=' FROM estudiantes e JOIN personas p ON p.id=e.persona_id LEFT JOIN matriculas m ON m.estudiante_id=e.id AND m.anio_escolar_id=? LEFT JOIN secciones s ON s.id=m.seccion_id LEFT JOIN grados g ON g.id=s.grado_id LEFT JOIN niveles n ON n.id=g.nivel_id';
+        $total=(int)$this->query('SELECT COUNT(*) AS total'.$from.$where,$params)[0]['total'];
+        $offset=($page-1)*20;
+        $rows=$this->query('SELECT e.id,e.codigo_estudiante,e.estado,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion'.$from.$where.' ORDER BY p.apellidos,p.nombres,e.id LIMIT 20 OFFSET '.$offset,$params);
+        return ['items'=>$rows,'total'=>$total,'page'=>$page,'page_size'=>20];
+    }
+    public function detail(int $id): array
+    {
+        $rows=$this->query('SELECT e.id,e.persona_id,e.codigo_estudiante,e.estado,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM estudiantes e JOIN personas p ON p.id=e.persona_id WHERE e.id=?',[$id]);
+        if (!$rows) throw new HttpException('Estudiante no encontrado.',404);
+        $detail=['estudiante'=>$rows[0],
+            'apoderados'=>$this->query('SELECT ea.id AS relacion_id,ea.parentesco,ea.es_principal,a.id AS apoderado_id,p.id AS persona_id,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM estudiante_apoderado ea JOIN apoderados a ON a.id=ea.apoderado_id JOIN personas p ON p.id=a.persona_id WHERE ea.estudiante_id=? ORDER BY ea.es_principal DESC,ea.id',[$id]),
+            'matriculas'=>$this->query('SELECT m.id,m.anio_escolar_id,m.seccion_id,m.fecha_matricula,m.estado,ae.anio,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM matriculas m JOIN anios_escolares ae ON ae.id=m.anio_escolar_id JOIN secciones s ON s.id=m.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE m.estudiante_id=? ORDER BY ae.anio DESC,m.id',[$id])];
+        $detail['revision']=hash('sha256',json_encode($detail));
+        return $detail;
+    }
+    public function guardian(string $type, string $number): ?array
+    {
+        $rows=$this->query('SELECT p.id AS persona_id,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono,a.id AS apoderado_id FROM personas p LEFT JOIN apoderados a ON a.persona_id=p.id WHERE p.numero_documento=?',[$number]);
+        if (!$rows) return null;
+        if (mb_strtolower(trim($rows[0]['tipo_documento']))!==mb_strtolower(trim($type))) throw new HttpException('Ese número ya está registrado con otro tipo de documento. El esquema exige números únicos entre todos los tipos.',409);
+        return $rows[0];
+    }
+    private function atomic(callable $operation)
+    {
+        // DDL does not specify an engine: refuse writes if local tables cannot roll back.
+        $engines=$this->query("SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('personas','estudiantes','apoderados','estudiante_apoderado','matriculas','anios_escolares','secciones','grados','niveles')");
+        if (count($engines)!==9 || array_filter($engines,fn($row)=>strtoupper($row['ENGINE'] ?? '')!=='INNODB')) throw new HttpException('El registro requiere tablas InnoDB para garantizar la transacción. Revisa la configuración con el administrador.',503);
+        $this->db->beginTransaction();
+        try { $result=$operation(); $this->db->commit(); return $result; }
+        catch (\Throwable $error) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            if ($error instanceof PDOException && (($error->errorInfo[0] ?? '')==='23000' || in_array($error->errorInfo[1] ?? 0,[1205,1213],true))) throw new HttpException('Existe un documento, código o relación duplicada, o hubo un cambio simultáneo. Revisa los datos e inténtalo nuevamente.',409);
+            throw $error;
+        }
+    }
+    private function insertPerson(array $person): int
+    {
+        $this->execute('INSERT INTO personas (nombres,apellidos,tipo_documento,numero_documento,genero,correo,telefono) VALUES (?,?,?,?,?,?,?)',array_values($person));
+        return (int)$this->db->lastInsertId();
+    }
+    private function academic(array $m): void
+    {
+        $years=$this->query('SELECT estado,fecha_inicio,fecha_fin FROM anios_escolares WHERE id=? FOR UPDATE',[$m['anio_escolar_id']]);
+        if (!$years || (int)$years[0]['estado']!==1 || $years[0]['fecha_fin']<date('Y-m-d') || $years[0]['fecha_inicio']>$years[0]['fecha_fin']) throw new HttpException('El año escolar no admite nuevas matrículas.');
+        $sections=$this->query('SELECT s.id FROM secciones s JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE s.id=? AND g.id=? AND n.id=? FOR UPDATE',[$m['seccion_id'],$m['grado_id'],$m['nivel_id']]);
+        if (!$sections) throw new HttpException('La sección no corresponde al grado y nivel seleccionados.');
+    }
+    private function resolveGuardian(array $person): int
+    {
+        $rows=$this->query('SELECT * FROM personas WHERE numero_documento=? FOR UPDATE',[$person['numero_documento']]);
+        if ($rows) {
+            $existing=$rows[0]; $differences=[];
+            foreach ($person as $key=>$value) {
+                // Guardian gender is not requested; omitted gender is preserved.
+                if ($key==='genero' && $value===null) continue;
+                $before=$existing[$key]===null || trim($existing[$key])==='' ? null : trim($existing[$key]);
+                $equal=$key==='tipo_documento' ? mb_strtolower($before ?? '')===mb_strtolower($value ?? '') : $before===$value;
+                if (!$equal) $differences[]=$key;
+            }
+            if ($differences) throw new HttpException('Los datos del apoderado difieren de la persona existente. Busca el documento y revisa los campos; no se sobrescribió información compartida.',409,['campos'=>$differences]);
+            $personaId=(int)$existing['id'];
+        } else {
+            if ($person['telefono']===null) throw new HttpException('Introduce el teléfono del nuevo apoderado.');
+            $personaId=$this->insertPerson($person);
+        }
+        $rows=$this->query('SELECT id FROM apoderados WHERE persona_id=? FOR UPDATE',[$personaId]);
+        if ($rows) return (int)$rows[0]['id'];
+        $this->execute('INSERT INTO apoderados (persona_id) VALUES (?)',[$personaId]); return (int)$this->db->lastInsertId();
+    }
+    public function create(array $input): array
+    {
+        $data=StudentInput::integral($input,true);
+        return $this->atomic(function () use ($data) {
+            $this->academic($data['matricula']);
+            if ($this->query('SELECT id FROM personas WHERE numero_documento=?',[$data['persona']['numero_documento']])) throw new HttpException('El documento del estudiante ya pertenece a una persona registrada. No se creó un duplicado.',409);
+            if ($this->query('SELECT id FROM estudiantes WHERE codigo_estudiante=?',[$data['codigo']])) throw new HttpException('El código del estudiante ya existe.',409);
+            $personaId=$this->insertPerson($data['persona']);
+            $this->execute("INSERT INTO estudiantes (persona_id,codigo_estudiante,estado) VALUES (?,?,'ACTIVO')",[$personaId,$data['codigo']]); $studentId=(int)$this->db->lastInsertId();
+            $guardianId=$this->resolveGuardian($data['apoderado']);
+            $this->execute('INSERT INTO estudiante_apoderado (estudiante_id,apoderado_id,parentesco,es_principal) VALUES (?,?,?,1)',[$studentId,$guardianId,$data['parentesco']]);
+            $m=$data['matricula'];
+            $this->execute("INSERT INTO matriculas (estudiante_id,seccion_id,anio_escolar_id,estado) VALUES (?,?,?,'MATRICULADO')",[$studentId,$m['seccion_id'],$m['anio_escolar_id']]);
+            return $this->detail($studentId);
+        });
+    }
+    private function lockStudent(int $id, string $revision): array
+    {
+        $rows=$this->query('SELECT id,persona_id,estado FROM estudiantes WHERE id=? FOR UPDATE',[$id]);
+        if (!$rows) throw new HttpException('Estudiante no encontrado.',404);
+        $this->query('SELECT id FROM personas WHERE id=? FOR UPDATE',[$rows[0]['persona_id']]);
+        $this->query('SELECT id FROM estudiante_apoderado WHERE estudiante_id=? FOR UPDATE',[$id]);
+        $current=$this->detail($id);
+        if (!hash_equals($current['revision'],$revision)) throw new HttpException('La información cambió desde que abriste el formulario. Consulta el detalle actualizado antes de guardar.',409);
+        return $current;
+    }
+    public function update(int $id, array $input): array
+    {
+        $data=StudentInput::integral($input,false);
+        return $this->atomic(function () use ($id,$data) {
+            $current=$this->lockStudent($id,$data['revision']); $personaId=(int)$current['estudiante']['persona_id'];
+            if (count(array_filter($current['apoderados'],fn($guardian)=>(int)$guardian['es_principal']===1))>1) throw new HttpException('Existen varios apoderados principales. Revisa esas relaciones antes de editar; no se eligió uno automáticamente.',409);
+            $changed=false;
+            foreach ($data['persona'] as $key=>$value) if (($current['estudiante'][$key] ?? null)!==$value) $changed=true;
+            if ($changed && ($this->query('SELECT id FROM usuarios WHERE persona_id=?',[$personaId]) || $this->query('SELECT id FROM apoderados WHERE persona_id=?',[$personaId]))) throw new HttpException('Esta persona también está vinculada a una cuenta o apoderado. Su información compartida requiere revisión; no se actualizó.',409);
+            $this->execute('UPDATE personas SET nombres=?,apellidos=?,tipo_documento=?,numero_documento=?,genero=?,correo=?,telefono=? WHERE id=?',array_merge(array_values($data['persona']),[$personaId]));
+            $this->execute('UPDATE estudiantes SET codigo_estudiante=? WHERE id=?',[$data['codigo'],$id]);
+            $guardianId=$this->resolveGuardian($data['apoderado']);
+            $this->execute('UPDATE estudiante_apoderado SET es_principal=0 WHERE estudiante_id=?',[$id]);
+            $relation=$this->query('SELECT id FROM estudiante_apoderado WHERE estudiante_id=? AND apoderado_id=?',[$id,$guardianId]);
+            if ($relation) $this->execute('UPDATE estudiante_apoderado SET parentesco=?,es_principal=1 WHERE id=?',[$data['parentesco'],$relation[0]['id']]);
+            else $this->execute('INSERT INTO estudiante_apoderado (estudiante_id,apoderado_id,parentesco,es_principal) VALUES (?,?,?,1)',[$id,$guardianId,$data['parentesco']]);
+            return $this->detail($id);
+        });
+    }
+    public function deactivate(int $id, string $revision): array
+    {
+        return $this->atomic(function () use ($id,$revision) {
+            $current=$this->lockStudent($id,$revision);
+            if ($current['estudiante']['estado']!=='ACTIVO') throw new HttpException('Solo se puede desactivar un estudiante ACTIVO.',409);
+            $this->execute("UPDATE estudiantes SET estado='INACTIVO' WHERE id=?",[$id]);
+            return $this->detail($id);
+        });
+    }
+}

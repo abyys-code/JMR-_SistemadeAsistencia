@@ -1,0 +1,11 @@
+import { api } from './api.js';
+const query = values => new URLSearchParams(Object.entries(values).filter(([,value]) => value !== '' && value != null)).toString();
+export const studentService = {
+  catalog: () => api.get('/estudiantes/catalogos'),
+  list: filters => api.get(`/estudiantes?${query(filters)}`),
+  detail: id => api.get(`/estudiantes/detalle?${query({id})}`),
+  guardian: (type, number) => api.get(`/apoderados/buscar?${query({tipo_documento:type, numero_documento:number})}`),
+  create: data => api.post('/estudiantes', data),
+  update: (id, data) => api.put(`/estudiantes?${query({id})}`, data),
+  deactivate: (id, revision) => api.post(`/estudiantes/desactivar?${query({id})}`, {revision}),
+};

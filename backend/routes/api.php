@@ -1,0 +1,25 @@
+<?php
+use App\Core\Response;
+use App\Core\Session;
+use App\Controllers\AuthController;
+use App\Controllers\DashboardController;
+use App\Controllers\StudentController;
+use App\Middleware\RoleMiddleware;
+$router->get('/api/health', function () { Response::success(['system' => 'SIGAE', 'status' => 'online']); });
+$router->get('/health', function () { Response::success(['system' => 'SIGAE', 'status' => 'online']); });
+$router->get('/api/auth/csrf', function () { Response::success(['csrfToken' => Session::token()]); });
+$router->post('/api/auth/login', function () { (new AuthController())->login(); });
+$router->get('/api/auth/me', function () { (new AuthController())->me(); });
+$router->post('/api/auth/logout', function () { (new AuthController())->logout(); });
+$router->get('/api/estudiantes/catalogos', function () { (new StudentController())->read('catalog'); });
+$router->get('/api/estudiantes/detalle', function () { (new StudentController())->read('detail'); });
+$router->get('/api/estudiantes', function () { (new StudentController())->read('list'); });
+$router->get('/api/apoderados/buscar', function () { (new StudentController())->guardian(); });
+$router->post('/api/estudiantes', function () { (new StudentController())->write('create'); });
+$router->put('/api/estudiantes', function () { (new StudentController())->write('update'); });
+$router->post('/api/estudiantes/desactivar', function () { (new StudentController())->write('deactivate'); });
+foreach (['administrador' => 'ADMINISTRADOR', 'auxiliar' => 'AUXILIAR', 'docente' => 'DOCENTE'] as $path => $role) {
+    $router->get('/api/dashboard/' . $path, function () use ($role) {
+        (new DashboardController())->show(RoleMiddleware::handle([$role]));
+    });
+}

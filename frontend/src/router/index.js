@@ -1,0 +1,58 @@
+import { routes, DEFAULT_ROUTE } from './routes.js';
+import { authService } from '../services/authService.js';
+import { renderLoginPage } from '../pages/auth/LoginPage.js';
+import { renderLayout, initLayout } from '../components/layout/Layout.js';
+import { updateSidebarActiveLink } from '../components/layout/Sidebar.js';
+import { updateHeaderTitle } from '../components/layout/Header.js';
+export class HashRouter {
+  constructor(rootId) { this.root = document.getElementById(rootId); this.version = 0; this.layoutUser = null; }
+  async init() {
+    this.root.textContent = 'Conectando con SIGAE…';
+    let error = '';
+    try { await authService.restore(); } catch (e) { error = e.message; }
+    window.addEventListener('hashchange', () => this.handleRouting());
+    for (const name of ['sigae:unauthorized', 'sigae:logged-out']) window.addEventListener(name, () => {
+      authService.clear(); this.showLogin(name === 'sigae:unauthorized' ? 'Tu sesión terminó. Inicia sesión nuevamente.' : '');
+    });
+    if (error) this.showLogin(error); else this.handleRouting();
+  }
+  showLogin(message = '') {
+    this.version++; this.layoutUser = null;
+    history.replaceState(null, '', '#/auth/login'); document.title = 'Iniciar sesión - SIGAE';
+    this.root.replaceChildren(renderLoginPage(() => { location.hash = DEFAULT_ROUTE; }, message));
+  }
+  async handleRouting() {
+    if (!authService.isAuthenticated()) { this.showLogin(); return; }
+    if (!location.hash || location.hash === '#/' || location.hash === '#/auth/login') { location.hash = DEFAULT_ROUTE; return; }
+    const user = authService.getCurrentUser();
+    if (this.layoutUser !== `${user.id}:${user.rol}`) {
+      this.root.innerHTML = renderLayout(); initLayout(); this.layoutUser = `${user.id}:${user.rol}`;
+    }
+    const view = document.getElementById('app-view-container');
+    const route = routes.find(r => r.path === location.hash);
+    const version = ++this.version;
+    updateSidebarActiveLink(location.hash);
+    const title = route?.title || 'Página no encontrada'; updateHeaderTitle(title); document.title = `${title} - SIGAE`;
+    if (!route) { this.message(view, 'Página no encontrada', 'La dirección no corresponde a una página de SIGAE.'); return; }
+    if (!route.roles.includes(user.rol)) { this.message(view, 'Acceso denegado', 'Tu perfil no tiene permiso para acceder a esta sección.'); return; }
+    if (!route.render) { this.message(view, 'Disponible en una próxima fase', 'Este módulo está previsto para tu perfil. Sus operaciones aún no están implementadas.'); return; }
+    view.textContent = 'Consultando información…'; view.setAttribute('aria-busy', 'true');
+    try {
+      const page = await route.render();
+      if (version === this.version) view.replaceChildren(page);
+    } catch (error) {
+      if (version === this.version) {
+        this.message(view, 'No se pudieron cargar los datos', error.message);
+        const retry = document.createElement('button'); retry.className = 'mt-4 text-[#6356d8] font-semibold'; retry.textContent = 'Reintentar'; retry.onclick = () => this.handleRouting(); view.append(retry);
+      }
+    } finally { if (version === this.version) view.removeAttribute('aria-busy'); }
+  }
+  message(view, title, message) {
+    view.replaceChildren(); const section = document.createElement('section'); section.className = 'rounded-xl border border-slate-200 bg-white p-8';
+    const heading = document.createElement('h2'); heading.className = 'font-bold text-xl'; heading.textContent = title;
+    const paragraph = document.createElement('p'); paragraph.className = 'mt-3 text-slate-500'; paragraph.textContent = message;
+    const link = document.createElement('a'); link.href = DEFAULT_ROUTE; link.className = 'block mt-5 text-[#6356d8]'; link.textContent = 'Ir al resumen';
+    section.append(heading, paragraph, link); view.append(section);
+  }
+  navigate(path) { location.hash = path; }
+}

@@ -1,0 +1,29 @@
+<?php
+namespace App\Controllers;
+use App\Core\Response;
+use App\Core\Session;
+use App\Core\LoginLimiter;
+use App\Middleware\AuthMiddleware;
+use App\Models\User;
+class AuthController extends BaseController
+{
+    public function login(): void
+    {
+        Session::checkCsrf();
+        $input = $this->getJsonInput();
+        $username = $input['username'] ?? null; $password = $input['password'] ?? null;
+        if (!is_string($username) || !is_string($password) || trim($username) === '' || $password === '' || strlen($username) > 50 || strlen($password) > 1024) Response::error('Introduce un usuario y contraseña válidos.', 422);
+        LoginLimiter::attempt(trim($username));
+        $user = (new User())->byUsername(trim($username));
+        $valid = password_verify($password, $user['password_hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi');
+        if (!$valid || !User::enabled($user)) Response::error('Usuario o contraseña incorrectos, o cuenta no habilitada.', 401);
+        if (!session_regenerate_id(true)) throw new \RuntimeException('Session regeneration failed');
+        $_SESSION = ['user_id' => (int)$user['id'], 'last_activity' => time(), 'authenticated_at' => time()];
+        Response::success(['user' => User::publicData($user), 'csrfToken' => Session::token()]);
+    }
+    public function me(): void { Response::success(['user' => AuthMiddleware::handle(), 'csrfToken' => Session::token()]); }
+    public function logout(): void
+    {
+        AuthMiddleware::handle(); Session::destroy(); Response::success([], 'Sesión cerrada');
+    }
+}

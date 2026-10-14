@@ -1,0 +1,10 @@
+{
+  "description": "Manage student attendance and educational administration seamlessly with interactive features tailored for educational institutions, enhancing efficiency and oversight.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
