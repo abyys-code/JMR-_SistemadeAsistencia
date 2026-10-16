@@ -15,6 +15,9 @@ class AuthMiddleware
         if (!User::enabled($user)) {
             Session::destroy(); Response::error('La cuenta ya no tiene acceso al sistema.', 401);
         }
+        if (empty($_SESSION['credential_version']) || !hash_equals($_SESSION['credential_version'],User::credentialVersion($user))) {
+            Session::destroy(); Response::error('Las credenciales cambiaron. Inicia sesión nuevamente.',401);
+        }
         $_SESSION['last_activity'] = time();
         if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD', 'OPTIONS'], true)) Session::checkCsrf();
         return User::publicData($user);

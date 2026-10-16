@@ -11,6 +11,7 @@ export class HashRouter {
     let error = '';
     try { await authService.restore(); } catch (e) { error = e.message; }
     window.addEventListener('hashchange', () => this.handleRouting());
+    window.addEventListener('sigae:profile-updated', () => { this.layoutUser=null; this.handleRouting(); });
     for (const name of ['sigae:unauthorized', 'sigae:logged-out']) window.addEventListener(name, () => {
       authService.clear(); this.showLogin(name === 'sigae:unauthorized' ? 'Tu sesión terminó. Inicia sesión nuevamente.' : '');
     });

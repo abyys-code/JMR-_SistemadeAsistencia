@@ -3,6 +3,7 @@
 **Sistema de Gestión de Asistencia Escolar (SIGAE)**  
 **Institución Educativa:** Juan María Rejas  
 **Fecha de elaboración:** Octubre 2026  
+**Revisión de organización:** 16 de octubre de 2026
 
 ---
 
@@ -49,8 +50,7 @@ SistemaControlDeAsistenciaJMR/
 │   │   ├── pages/                # Vistas de los módulos
 │   │   ├── services/             # Cliente API HTTP y AuthService
 │   │   ├── router/               # HashRouter SPA
-│   │   ├── data/                 # Mocks simulados alineados a bd.sql
-│   │   ├── utils/                # Validadores, formateadores, constantes
+│   │   ├── utils/                # Validadores, escape HTML y constantes
 │   │   ├── styles/               # Directivas de Tailwind CSS v4
 │   │   └── main.js               # Punto de entrada JavaScript
 │   ├── index.html                # Documento HTML principal
@@ -68,6 +68,9 @@ SistemaControlDeAsistenciaJMR/
 │   ├── routes/                   # Definición de rutas API (api.php)
 │   ├── public/                   # Punto de entrada público (index.php, .htaccess)
 │   ├── composer.json             # Autoloading PSR-4 ("App\\": "app/")
+│   ├── bootstrap.php             # Entorno y autoload
+│   ├── bin/                      # Herramientas locales, fuera de public
+│   ├── tests/                    # Pruebas separadas de la aplicación
 │   └── .env.example              # Variables de entorno backend
 │
 ├── database/
@@ -76,7 +79,6 @@ SistemaControlDeAsistenciaJMR/
 ├── docs/                         # Documentación técnica
 │   ├── arquitectura/
 │   ├── base-datos/
-│   ├── diagramas/
 │   └── despliegue/
 │
 ├── README.md                     # Alcance y especificación institucional
@@ -97,10 +99,17 @@ Para maximizar la confiabilidad en hostings compartidos donde no siempre es posi
 
 ## 5. Integración Frontend - Backend
 
-La comunicación se gestiona de forma centralizada mediante `src/services/api.js`:
-- Posee un interruptor de modo (`VITE_DATA_MODE`):
-  - **`mock`:** Trabaja con datos ficticios (`src/data/mockData.js`) sin requerir conexión activa a la base de datos MySQL durante el diseño y maquetación de interfaces.
-  - **`api`:** Realiza llamadas `fetch()` reales a la API PHP, enviando y recibiendo JSON con cabeceras CORS preparadas.
+La comunicación se gestiona exclusivamente mediante `frontend/src/services/api.js`: las peticiones `fetch()` envían cookies de sesión y el token CSRF en operaciones de escritura. No existe selector de origen de datos ni respuesta de respaldo ficticia. En desarrollo, Vite dirige `/api` hacia PHP mediante su proxy; el backend no habilita CORS abierto.
+
+`authService.js` administra el estado recuperado de la sesión PHP y `studentService.js` agrupa las operaciones de estudiantes y apoderados. El dashboard usa el mismo cliente HTTP. Las pantallas sin endpoint permanecen señaladas como pendientes en el router, sin cargar páginas simuladas.
+
+## 5.1 Separación de responsabilidades conservada
+
+Se mantienen controladores, modelos y middleware porque su separación tiene utilidad: los controladores coordinan la solicitud, los modelos encapsulan SQL y transacciones, y los middleware verifican sesión y permisos. `BaseController` comparte la lectura JSON, `BaseModel` la conexión PDO. Las validaciones específicas de estudiantes siguen en `Services/StudentInput.php`. No se añadieron capas ni se mezcló la lógica del dashboard con las rutas.
+
+## 5.2 Prototipos visuales de Figma
+
+El prototipo React de la raíz (`src/`, `public/` y su configuración) y `Figma_GuiaVistas/` se conservan intactos como referencia visual temporal para los módulos pendientes. Su infraestructura `.figma/` y sus recursos no forman parte de la compilación operativa de `frontend/`. Los datos de demostración de esos prototipos permanecen aislados: no se conectan a MySQL ni se importan desde SIGAE. Podrán retirarse cuando termine el desarrollo de los módulos correspondientes y el usuario autorice su eliminación.
 
 ---
 

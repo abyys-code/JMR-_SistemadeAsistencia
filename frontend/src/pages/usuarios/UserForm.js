@@ -1,0 +1,56 @@
+import { userService } from '../../services/userService.js';
+import { escapeHtml as esc } from '../../utils/escapeHtml.js';
+import { esDniValido, esTextoNoVacio } from '../../utils/validators.js';
+import { createModal } from '../../components/ui/Modal.js';
+
+const personFields={nombres:['Nombres',100,true],apellidos:['Apellidos',100,true],tipo_documento:['Tipo de documento',20,true],numero_documento:['Número de documento',20,true],genero:['Género',20,false],correo:['Correo electrónico',100,false],telefono:['Teléfono',20,false]};
+export function openUserForm(parent,roles,detail,teachers,onSaved) {
+  const editing=!!detail, user=detail?.usuario || {};
+  const modal=createModal(parent,`${editing ? 'Editar' : 'Registrar'} ${teachers ? 'docente' : 'usuario'}`);
+  const allowedRoles=roles.filter(r=>!teachers || r.nombre.toUpperCase()==='DOCENTE');
+  const selectedRoles=allowedRoles.filter(r=>r.nombre.toUpperCase()==='DOCENTE');
+  const defaultRole=editing ? user.rol_id : teachers && selectedRoles.length===1 ? selectedRoles[0].id : '';
+  let processing=false;
+  modal.body.innerHTML=`<form class="space-y-6"><section><h3 class="text-sm font-semibold mb-4">Datos personales</h3><div class="grid sm:grid-cols-2 gap-4">${Object.entries(personFields).map(([key,[label,max,required]])=>`<div><label for="u-${key}" class="block text-xs text-slate-600 mb-2">${label}${required ? ' *' : ' (opcional)'}</label><input id="u-${key}" name="${key}" value="${esc(user[key])}" class="form-input" maxlength="${max}" ${required ? 'required' : ''} type="${key==='correo' ? 'email' : key==='telefono' ? 'tel' : 'text'}"></div>`).join('')}</div>${!editing ? '<div class="flex flex-wrap gap-3 mt-4"><button type="button" id="lookup-person" class="student-secondary">Buscar persona por documento</button><button type="button" id="change-person" class="student-secondary">Introducir otra persona</button></div><div id="person-result" class="mt-3 text-sm" role="status"></div>' : detail.persona_compartida ? '<p class="text-sm text-amber-700 mt-4">Esta persona también es estudiante o apoderado. Sus datos compartidos se conservan; puedes editar su cuenta.</p>' : ''}</section>
+    <section class="border-t border-slate-200 pt-5"><h3 class="text-sm font-semibold mb-4">Cuenta de acceso</h3><div class="grid sm:grid-cols-2 gap-4"><div><label for="u-username" class="block text-xs mb-2">Usuario *</label><input id="u-username" name="username" class="form-input" maxlength="50" required value="${esc(user.username)}" autocomplete="off"></div><div><label for="u-role" class="block text-xs mb-2">Rol *</label><select id="u-role" name="rol_id" class="form-input" required><option value="">Selecciona un rol</option>${allowedRoles.map(r=>`<option value="${r.id}" ${Number(defaultRole)===Number(r.id) ? 'selected' : ''}>${esc(r.nombre)}</option>`).join('')}</select></div>
+    <div><label for="u-password" class="block text-xs mb-2">${editing ? 'Nueva contraseña (opcional)' : 'Contraseña *'}</label><input id="u-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="72" class="form-input" ${editing ? '' : 'required'}></div><div><label for="u-confirm" class="block text-xs mb-2">Confirmar contraseña${editing ? ' (si cambia)' : ' *'}</label><input id="u-confirm" name="password_confirmation" type="password" autocomplete="new-password" maxlength="72" class="form-input" ${editing ? '' : 'required'}></div></div><p class="text-xs text-slate-500 mt-3">Al menos 12 caracteres, máximo 72 bytes. ${editing ? 'Deja ambos campos vacíos para conservar la contraseña.' : 'La cuenta se creará habilitada.'} La contraseña no se muestra ni se recupera desde el servidor.</p></section>
+    ${teachers ? '<p class="rounded-xl bg-violet-50 p-4 text-sm text-[#6356d8]">El docente utiliza esta misma cuenta de acceso. Las asignaciones y tutorías existentes se conservan y se consultan en el detalle.</p>' : ''}
+    <p id="user-form-error" class="hidden bg-rose-50 text-rose-700 rounded-lg p-3 text-sm" role="alert"></p><div class="flex gap-3 border-t border-slate-200 pt-5"><button class="student-primary" type="submit">${editing ? 'Guardar cambios' : 'Registrar cuenta'}</button><button class="student-secondary" id="cancel-user" type="button">Cancelar</button></div></form>`;
+  const form=modal.body.querySelector('form'), errorEl=modal.body.querySelector('#user-form-error');
+  const error=message=>{errorEl.textContent=message;errorEl.classList.toggle('hidden',!message);};
+  const lockPerson=value=>Object.keys(personFields).forEach(key=>form.elements[key].readOnly=value);
+  if (editing && detail.persona_compartida) lockPerson(true);
+  modal.body.querySelector('#cancel-user').onclick=modal.close;
+  modal.body.querySelector('#change-person')?.addEventListener('click',()=>{lockPerson(false);modal.body.querySelector('#person-result').textContent='Introduce y revisa el documento de la persona. No se modificará otra persona existente.';});
+  modal.body.querySelector('#lookup-person')?.addEventListener('click',async event=>{
+    if(processing)return;
+    const type=form.elements.tipo_documento.value.trim(), document=form.elements.numero_documento.value.trim();
+    if(!type || !document){error('Completa el tipo y número de documento.');return;}
+    const button=event.currentTarget;button.disabled=true;error('');
+    try {
+      const {persona}=await userService.person(type,document);const target=modal.body.querySelector('#person-result');
+      if(!persona){target.textContent='Persona no encontrada. Se registrará junto con su cuenta.';lockPerson(false);return;}
+      target.innerHTML=`<div class="bg-violet-50 border border-violet-200 rounded-xl p-4"><b>${esc(persona.nombres)} ${esc(persona.apellidos)}</b><p class="mt-2">${esc(persona.tipo_documento)} ${esc(persona.numero_documento)}</p><p class="mt-2 text-xs">${persona.usuario_id ? 'Esta persona ya tiene una cuenta; consulta o edita esa cuenta.' : 'Puedes reutilizar sus datos sin sobrescribirlos.'}</p>${!persona.usuario_id ? '<button type="button" class="student-primary mt-3" id="select-person">Usar esta persona</button>' : ''}</div>`;
+      target.querySelector('#select-person')?.addEventListener('click',()=>{Object.keys(personFields).forEach(key=>form.elements[key].value=persona[key] || '');lockPerson(true);target.textContent='Persona seleccionada. Se conservarán sus datos existentes.';});
+    }catch(e){error(e.message);}finally{button.disabled=false;}
+  });
+  form.onsubmit=async event=>{
+    event.preventDefault();if(processing)return;error('');
+    for(const input of form.querySelectorAll('input[required]'))if(!esTextoNoVacio(input.value)){error('Completa los campos obligatorios.');input.focus();return;}
+    if(form.elements.tipo_documento.value.trim().toUpperCase()==='DNI' && !esDniValido(form.elements.numero_documento.value)){error('El DNI debe tener ocho dígitos.');return;}
+    const password=form.elements.password.value, confirmation=form.elements.password_confirmation.value;
+    if(password!==confirmation){error('La confirmación de contraseña no coincide.');return;}
+    if(password && (Array.from(password).length<12 || new TextEncoder().encode(password).length>72)){error('La contraseña debe tener al menos 12 caracteres y un máximo de 72 bytes.');return;}
+    const persona={};Object.keys(personFields).forEach(key=>persona[key]=form.elements[key].value.trim());
+    const data={persona,username:form.elements.username.value.trim(),rol_id:form.elements.rol_id.value};
+    if(password){data.password=password;data.password_confirmation=confirmation;}
+    if(editing)data.revision=detail.revision;
+    processing=true;modal.busy(true);const buttons=[...form.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
+    const submit=form.querySelector('[type=submit]');submit.textContent='Guardando…';
+    try{const result=editing ? await userService.update(user.id,data,teachers) : await userService.create(data,teachers);modal.busy(false);modal.close();await onSaved(result);}
+    catch(e){error(e.message+(e.errors?.campos?.length ? ' Campos: '+e.errors.campos.map(key=>personFields[key]?.[0] || key).join(', ')+'.' : ''));}
+    finally{form.elements.password.value='';form.elements.password_confirmation.value='';processing=false;modal.busy(false);buttons.forEach(b=>b.disabled=false);submit.textContent=editing ? 'Guardar cambios' : 'Registrar cuenta';}
+  };
+  return modal;
+}
+export default openUserForm;

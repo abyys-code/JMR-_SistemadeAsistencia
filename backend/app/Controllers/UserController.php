@@ -1,0 +1,33 @@
+<?php
+namespace App\Controllers;
+use App\Core\Response;
+use App\Models\User;
+use App\Middleware\RoleMiddleware;
+use App\Services\StudentInput;
+
+class UserController extends BaseController
+{
+    public function read(string $action, bool $teachers = false): void
+    {
+        RoleMiddleware::handle(['ADMINISTRADOR']);
+        $model=new User();
+        if ($action==='roles') Response::success(['roles'=>$model->roles()]);
+        if ($action==='person') Response::success(['persona'=>$model->person(StudentInput::text($_GET,'tipo_documento',20),StudentInput::text($_GET,'numero_documento',20))]);
+        if ($action==='detail') Response::success($model->detail(StudentInput::id($_GET['id']??null,'usuario'),$teachers));
+        Response::success($model->listing($_GET,$teachers));
+    }
+    public function write(string $action, bool $teachers = false): void
+    {
+        $actor=RoleMiddleware::handle(['ADMINISTRADOR']);
+        $input=$this->getJsonInput(); $model=new User();
+        if ($action==='create') Response::success($model->create($input,$actor['id'],$teachers),'Cuenta registrada.',201);
+        $id=StudentInput::id($_GET['id']??null,'usuario');
+        $data=$action==='update' ? $model->update($id,$input,$actor['id'],$teachers) : $model->setState($id,$input,$actor['id'],$teachers);
+        if ($id===$actor['id'] && !empty($input['password'])) {
+            // Password replacement invalidates all sessions, including this one.
+            \App\Core\Session::destroy();
+            Response::success(['requiere_login'=>true],'Contraseña actualizada. Inicia sesión nuevamente.');
+        }
+        Response::success($data,$action==='update' ? 'Cuenta actualizada.' : 'Estado de cuenta actualizado.');
+    }
+}

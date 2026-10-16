@@ -4,6 +4,8 @@ use App\Core\Session;
 use App\Controllers\AuthController;
 use App\Controllers\DashboardController;
 use App\Controllers\StudentController;
+use App\Controllers\UserController;
+use App\Controllers\AcademicController;
 use App\Middleware\RoleMiddleware;
 $router->get('/api/health', function () { Response::success(['system' => 'SIGAE', 'status' => 'online']); });
 $router->get('/health', function () { Response::success(['system' => 'SIGAE', 'status' => 'online']); });
@@ -11,6 +13,25 @@ $router->get('/api/auth/csrf', function () { Response::success(['csrfToken' => S
 $router->post('/api/auth/login', function () { (new AuthController())->login(); });
 $router->get('/api/auth/me', function () { (new AuthController())->me(); });
 $router->post('/api/auth/logout', function () { (new AuthController())->logout(); });
+$router->get('/api/usuarios/roles', function () { (new UserController())->read('roles'); });
+$router->get('/api/academico/catalogos', function () { (new AcademicController())->read('niveles','catalog'); });
+foreach (['niveles','grados','secciones','anios_escolares','cursos','asignaciones_docentes','calendario_escolar','configuracion_horarios'] as $resource) {
+    $path='/api/academico/'.$resource;
+    $router->get($path, function () use($resource) { (new AcademicController())->read($resource); });
+    $router->get($path.'/detalle', function () use($resource) { (new AcademicController())->read($resource,'detail'); });
+    $router->post($path, function () use($resource) { (new AcademicController())->write($resource,'create'); });
+    $router->put($path, function () use($resource) { (new AcademicController())->write($resource,'update'); });
+}
+$router->post('/api/academico/asignaciones_docentes/finalizar', function () { (new AcademicController())->write('asignaciones_docentes','finish'); });
+$router->get('/api/academico/jornada', function () { (new AcademicController())->read('calendario_escolar','rules'); });
+$router->get('/api/usuarios/persona', function () { (new UserController())->read('person'); });
+foreach (['usuarios'=>false,'docentes'=>true] as $resource=>$teachers) {
+    $router->get('/api/'.$resource, function () use($teachers) { (new UserController())->read('list',$teachers); });
+    $router->get('/api/'.$resource.'/detalle', function () use($teachers) { (new UserController())->read('detail',$teachers); });
+    $router->post('/api/'.$resource, function () use($teachers) { (new UserController())->write('create',$teachers); });
+    $router->put('/api/'.$resource, function () use($teachers) { (new UserController())->write('update',$teachers); });
+    $router->post('/api/'.$resource.'/estado', function () use($teachers) { (new UserController())->write('state',$teachers); });
+}
 $router->get('/api/estudiantes/catalogos', function () { (new StudentController())->read('catalog'); });
 $router->get('/api/estudiantes/detalle', function () { (new StudentController())->read('detail'); });
 $router->get('/api/estudiantes', function () { (new StudentController())->read('list'); });

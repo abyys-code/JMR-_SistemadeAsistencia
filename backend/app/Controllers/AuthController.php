@@ -18,7 +18,7 @@ class AuthController extends BaseController
         $valid = password_verify($password, $user['password_hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi');
         if (!$valid || !User::enabled($user)) Response::error('Usuario o contraseña incorrectos, o cuenta no habilitada.', 401);
         if (!session_regenerate_id(true)) throw new \RuntimeException('Session regeneration failed');
-        $_SESSION = ['user_id' => (int)$user['id'], 'last_activity' => time(), 'authenticated_at' => time()];
+        $_SESSION = ['user_id' => (int)$user['id'], 'last_activity' => time(), 'authenticated_at' => time(), 'credential_version'=>User::credentialVersion($user)];
         Response::success(['user' => User::publicData($user), 'csrfToken' => Session::token()]);
     }
     public function me(): void { Response::success(['user' => AuthMiddleware::handle(), 'csrfToken' => Session::token()]); }

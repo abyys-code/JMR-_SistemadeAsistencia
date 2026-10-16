@@ -25,9 +25,9 @@ class Dashboard extends BaseModel
         $scope = '';
         $params = [$yearId];
         if ($teacher) {
-            $scope = ' AND (EXISTS (SELECT 1 FROM asignaciones_docentes ad WHERE ad.usuario_id=? AND ad.seccion_id=m.seccion_id AND ad.anio_escolar_id=m.anio_escolar_id) OR EXISTS (SELECT 1 FROM tutorias t WHERE t.usuario_id=? AND t.seccion_id=m.seccion_id AND t.anio_escolar_id=m.anio_escolar_id))';
+            $scope = ' AND (EXISTS (SELECT 1 FROM asignaciones_docentes ad WHERE ad.finalizado_en IS NULL AND ad.usuario_id=? AND ad.seccion_id=m.seccion_id AND ad.anio_escolar_id=m.anio_escolar_id) OR EXISTS (SELECT 1 FROM tutorias t WHERE t.usuario_id=? AND t.seccion_id=m.seccion_id AND t.anio_escolar_id=m.anio_escolar_id))';
             $params[] = $user['id']; $params[] = $user['id'];
-            $result['secciones'] = $this->rows('SELECT s.id, s.nombre AS seccion, g.nombre AS grado, n.nombre AS nivel FROM secciones s JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE EXISTS (SELECT 1 FROM asignaciones_docentes ad WHERE ad.seccion_id=s.id AND ad.anio_escolar_id=? AND ad.usuario_id=?) OR EXISTS (SELECT 1 FROM tutorias t WHERE t.seccion_id=s.id AND t.anio_escolar_id=? AND t.usuario_id=?) ORDER BY n.nombre,g.nombre,s.nombre', [$yearId, $user['id'], $yearId, $user['id']]);
+            $result['secciones'] = $this->rows('SELECT s.id, s.nombre AS seccion, g.nombre AS grado, n.nombre AS nivel FROM secciones s JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE EXISTS (SELECT 1 FROM asignaciones_docentes ad WHERE ad.finalizado_en IS NULL AND ad.seccion_id=s.id AND ad.anio_escolar_id=? AND ad.usuario_id=?) OR EXISTS (SELECT 1 FROM tutorias t WHERE t.seccion_id=s.id AND t.anio_escolar_id=? AND t.usuario_id=?) ORDER BY n.nombre,g.nombre,s.nombre', [$yearId, $user['id'], $yearId, $user['id']]);
         }
         $from = " FROM matriculas m JOIN estudiantes e ON e.id=m.estudiante_id WHERE m.anio_escolar_id=? AND m.estado='MATRICULADO' AND e.estado='ACTIVO'" . $scope;
         $result['matriculados'] = (int)$this->rows('SELECT COUNT(*) AS total' . $from, $params)[0]['total'];

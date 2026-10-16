@@ -1,6 +1,7 @@
 import { studentService } from '../../services/studentService.js';
 import { escapeHtml as esc } from '../../utils/escapeHtml.js';
 import { createModal } from '../../components/ui/Modal.js';
+import { esDniValido, esTextoNoVacio } from '../../utils/validators.js';
 
 const labels = {nombres:'Nombres',apellidos:'Apellidos',tipo_documento:'Tipo de documento',numero_documento:'Número de documento',genero:'Género',correo:'Correo electrónico',telefono:'Teléfono',codigo_estudiante:'Código del estudiante',parentesco:'Parentesco'};
 const limits = {nombres:100,apellidos:100,tipo_documento:20,numero_documento:20,genero:20,correo:100,telefono:20,codigo_estudiante:20,parentesco:50};
@@ -63,10 +64,10 @@ export function openStudentForm(parent, catalog, detail, onSaved) {
     error('');
     if (!form.reportValidity()) return false;
     for (const input of form.querySelectorAll('input[required]')) {
-      if (!input.value.trim()) { error('Completa todos los campos obligatorios.'); input.focus(); return false; }
+      if (!esTextoNoVacio(input.value)) { error('Completa todos los campos obligatorios.'); input.focus(); return false; }
     }
     for (const prefix of ['e','a']) {
-      if (get(`${prefix}-tipo_documento`).value.trim().toUpperCase()==='DNI' && !/^\d{8}$/.test(get(`${prefix}-numero_documento`).value.trim())) { error('Los documentos DNI deben tener ocho dígitos.'); get(`${prefix}-numero_documento`).focus(); return false; }
+      if (get(`${prefix}-tipo_documento`).value.trim().toUpperCase()==='DNI' && !esDniValido(get(`${prefix}-numero_documento`).value)) { error('Los documentos DNI deben tener ocho dígitos.'); get(`${prefix}-numero_documento`).focus(); return false; }
     }
     if (get('e-numero_documento').value.trim() === get('a-numero_documento').value.trim()) { error('El estudiante y su apoderado deben ser personas distintas.'); return false; }
     if (!editing && (!modal.body.querySelector('#grade').value || !modal.body.querySelector('#section').value)) { error('Selecciona el grado y la sección.'); return false; }

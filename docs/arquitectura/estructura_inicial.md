@@ -1,134 +1,127 @@
-# ESTRUCTURA INICIAL DEL PROYECTO SIGAE
-**Sistema de Gestión de Asistencia Escolar — I.E. Juan María Rejas**
+# Estructura del proyecto SIGAE
 
-Este documento detalla la estructura física implementada, los componentes del sistema, la configuración técnica y la guía de inicio para continuar el desarrollo.
+Sistema de Gestión de Asistencia Escolar — I.E. Juan María Rejas.
 
----
+Este documento, originalmente dedicado al scaffold inicial, refleja la organización operativa revisada el 16 de octubre de 2026. No se reorganizaron carpetas por su número de archivos: se conservaron las separaciones útiles y se retiraron solamente archivos sin consumidores confirmados y carpetas vacías.
 
-## 1. Árbol de Directorios del Proyecto
+## Aplicación operativa
 
 ```text
-SistemaControlDeAsistenciaJMR/
-│
-├── frontend/                                   # Aplicación cliente SPA
-│   ├── public/
-│   │   ├── images/                             # Imágenes estáticas
-│   │   └── favicon.svg                         # Icono del sistema
-│   │
-│   ├── src/
-│   │   ├── assets/
-│   │   │   └── icons/                          # Iconos SVG modulares (index.js)
-│   │   │
-│   │   ├── components/                         # Componentes reutilizables
-│   │   │   ├── layout/                         # Header, Sidebar y Layout maestro
-│   │   │   ├── ui/                             # Badge, Card y elementos comunes
-│   │   │   ├── estudiantes/                    # Componentes específicos de estudiantes
-│   │   │   ├── asistencias/                    # Componentes específicos de asistencia
-│   │   │   └── qr/                             # Componentes de escaneo / credencial QR
-│   │   │
-│   │   ├── pages/                              # Vistas del sistema
-│   │   │   ├── auth/                           # Login y autenticación
-│   │   │   ├── dashboard/                      # DashboardPage.js (métrica diaria y tabla)
-│   │   │   ├── estudiantes/                    # EstudiantesPage.js (padrón y QR)
-│   │   │   ├── usuarios/                       # Gestión de cuentas y roles
-│   │   │   ├── docentes/                       # Asignaciones y horarios
-│   │   │   ├── escolar/                        # Niveles, grados, secciones y años
-│   │   │   ├── asistencias/                    # AsistenciasPage.js (toma y consulta)
-│   │   │   ├── control-qr/                     # ControlQrPage.js (puerta de ingreso)
-│   │   │   ├── calendario/                     # CalendarioPage.js (jornadas y feriados)
-│   │   │   ├── configuracion/                  # Horarios de entrada, tolerancia y cierre
-│   │   │   └── reportes/                       # ReportesPage.js (filtros y exportación)
-│   │   │
-│   │   ├── services/
-│   │   │   ├── api.js                          # Cliente fetch con switch mock / api
-│   │   │   └── authService.js                  # Manejador de sesión y usuario actual
-│   │   │
-│   │   ├── router/
-│   │   │   ├── routes.js                       # Definición de rutas y metadatos
-│   │   │   └── index.js                        # HashRouter SPA
-│   │   │
-│   │   ├── data/
-│   │   │   └── mockData.js                     # Datos simulados con fidelidad a bd.sql
-│   │   │
-│   │   ├── utils/
-│   │   │   ├── constants.js                    # Roles, estados de asistencia, modalidades
-│   │   │   ├── formatDate.js                   # Formato de fechas y horas (Intl)
-│   │   │   └── validators.js                   # Validadores de entrada
-│   │   │
-│   │   ├── styles/
-│   │   │   └── main.css                        # Import @import "tailwindcss"
-│   │   │
-│   │   └── main.js                             # Punto de entrada inicial
-│   │
-│   ├── index.html                              # Plantilla HTML única con contenedor #app
-│   ├── package.json                            # Vite 6 + Tailwind CSS v4 (@tailwindcss/vite)
-│   ├── vite.config.js                          # Configurado con base relativa './'
-│   └── .env.example                            # Variables de entorno frontend
-│
-├── backend/                                    # API PHP MVC preparada para desarrollo futuro
-│   ├── app/
-│   │   ├── Controllers/
-│   │   │   └── BaseController.php              # Respuestas JSON estandarizadas
-│   │   ├── Models/
-│   │   │   └── BaseModel.php                   # Conexión PDO y consultas preparadas
-│   │   ├── Core/
-│   │   │   ├── Database.php                    # Singleton PDO seguro con UTF8MB4
-│   │   │   ├── Router.php                      # Enrutador REST HTTP
-│   │   │   └── Response.php                    # Helper de respuestas HTTP JSON
-│   │   └── Middleware/
-│   │       └── AuthMiddleware.php              # Verificación de cabeceras de autorización
-│   ├── config/
-│   │   └── database.php                        # Configuración MySQL
-│   ├── routes/
-│   │   └── api.php                             # Endpoint inicial /health
-│   ├── public/
-│   │   ├── .htaccess                           # Rewrite de Apache para index.php
-│   │   └── index.php                           # Punto de entrada único con autoloader y CORS
-│   ├── composer.json                           # PSR-4 ("App\\": "app/")
-│   └── .env.example                            # Plantilla de conexión MySQL
-│
-├── database/
-│   └── bd.sql                                  # DDL original íntegro sin alteraciones
-│
-├── docs/                                       # Documentación de ingeniería de software
-│   ├── arquitectura/
-│   │   └── arquitectura.md                     # Documento de arquitectura integral
-│   ├── base-datos/
-│   │   └── diccionario_datos.md                # Diccionario de tablas según bd.sql
-│   ├── diagramas/                              # Espacio para diagramas de flujo y arquitectura
-│   └── despliegue/
-│       └── guia_cpanel.md                      # Instrucciones de subida a hosting compartido
-│
-├── README.md                                   # Requisitos y alcance oficial intacto
-└── .gitignore                                  # node_modules, dist, vendor, .env
+frontend/
+├── .env.example
+├── index.html
+├── package.json
+├── package-lock.json
+├── vite.config.js
+├── public/
+│   └── favicon.svg
+└── src/
+    ├── main.js
+    ├── assets/icons/index.js
+    ├── components/
+    │   ├── layout/
+    │   │   ├── Header.js
+    │   │   ├── Sidebar.js
+    │   │   └── Layout.js
+    │   └── ui/
+    │       ├── Card.js
+    │       └── Modal.js
+    ├── pages/
+    │   ├── auth/LoginPage.js
+    │   ├── dashboard/DashboardPage.js
+    │   ├── estudiantes/
+    │       ├── EstudiantesPage.js
+    │       └── StudentForm.js
+    │   └── usuarios/
+    │       ├── UsuariosPage.js
+    │       └── UserForm.js
+    ├── router/
+    │   ├── index.js
+    │   └── routes.js
+    ├── services/
+    │   ├── api.js
+    │   ├── authService.js
+    │   ├── studentService.js
+    │   └── userService.js
+    ├── styles/main.css
+    └── utils/
+        ├── constants.js
+        ├── escapeHtml.js
+        └── validators.js
+
+backend/
+├── .env.example
+├── bootstrap.php
+├── composer.json
+├── config/database.php
+├── public/
+│   ├── .htaccess
+│   └── index.php
+├── routes/api.php
+├── app/
+│   ├── Controllers/
+│   │   ├── BaseController.php
+│   │   ├── AuthController.php
+│   │   ├── DashboardController.php
+│   │   ├── StudentController.php
+│   │   └── UserController.php
+│   ├── Models/
+│   │   ├── BaseModel.php
+│   │   ├── User.php
+│   │   ├── Dashboard.php
+│   │   └── Student.php
+│   ├── Middleware/
+│   │   ├── AuthMiddleware.php
+│   │   └── RoleMiddleware.php
+│   ├── Services/StudentInput.php
+│   └── Core/
+│       ├── Database.php
+│       ├── Router.php
+│       ├── Response.php
+│       ├── Session.php
+│       ├── LoginLimiter.php
+│       └── HttpException.php
+├── bin/
+│   ├── check-database.php
+│   └── create-test-user.php
+└── tests/
+    ├── http-security.mjs
+    ├── students-mysql.php
+    ├── students-http.mjs
+    ├── students-edge.php
+    ├── student-worker.php
+    ├── serve-fixture.php
+    ├── close-fixture.php
+    ├── users-mysql.php
+    ├── users-http.mjs
+    └── users-concurrency.php
+
+database/bd.sql
+docs/
+├── arquitectura/
+├── base-datos/
+└── despliegue/
+README.md
 ```
 
----
+Los archivos locales `.env`, las dependencias instaladas, `dist/` y `.temp/` no se incluyen en el árbol de código versionable. No se modificaron los contratos HTTP, las reglas de seguridad ni el esquema SQL.
 
-## 2. Decisiones Técnicas Implementadas
+## Navegación y datos
 
-1. **Ubicación de archivos de configuración:** `index.html`, `package.json`, `vite.config.js` y `.env.example` se encuentran en la raíz de `frontend/`.
-2. **Navegación mediante Hash Routing SPA:** Las rutas operan bajo `#/...` (ej. `#/dashboard`, `#/estudiantes`, `#/asistencias`, `#/control-qr`, `#/calendario`, `#/reportes`), permitiendo que el servidor web entregue siempre `index.html` sin errores 404 en hostings compartidos.
-3. **Tailwind CSS v4 nativo con Vite:** Utiliza el paquete oficial `@tailwindcss/vite` y `@import "tailwindcss"` en `src/styles/main.css`, sin dependencias obsoletas ni archivos de configuración pesados.
-4. **Layout Reutilizable:** `Header` y `Sidebar` se renderizan una sola vez en `#app`. Al hacer clic en un enlace del menú, se actualiza el contenedor `#app-view-container` dinámicamente y se resalta el enlace activo.
-5. **Separación Limpia de Datos y Servicios:** `src/services/api.js` centraliza las peticiones HTTP y cuenta con conmutación instantánea a `mockData.js`, permitiendo avanzar en el diseño visual de todas las pantallas sin requerir MySQL activo.
-6. **Integridad de Base de Datos y Documentación:** El archivo `database/bd.sql` y el `README.md` original se mantienen estrictamente sin modificaciones.
+HashRouter conserva la navegación SPA y el layout persistente. `routes.js` centraliza las rutas, permisos y metadatos reutilizados por el sidebar. No se añadieron páginas vacías: las opciones todavía sin implementación muestran el aviso de próxima fase ya existente.
 
----
+`api.js` centraliza peticiones reales con cookies y CSRF; los servicios de autenticación y estudiantes lo utilizan. No hay selector de datos ni fallback simulado. El formulario de estudiantes reutiliza los validadores de DNI y texto obligatorio. Las constantes y los componentes necesarios se conservan.
 
-## 3. Instrucciones de Ejecución en Windows
+## Referencias visuales independientes
 
-### En Desarrollo:
-1. Abrir una terminal en `d:\SistemaControlDeAsistenciaJMR\frontend`.
-2. Ejecutar el servidor de desarrollo:
-   ```bash
-   npm run dev
-   ```
-3. Abrir en el navegador: `http://localhost:3000`
+Se mantienen sin modificaciones el prototipo React de la raíz y `Figma_GuiaVistas/`, así como sus configuraciones, dependencias declaradas, estilos, recursos e infraestructura `.figma/`. No pertenecen al frontend operativo ni se conectan a MySQL. Sus datos de demostración se conservan temporalmente para consultar el diseño de asistencia, QR, reportes, calendario y otros módulos. Su retirada requiere autorización cuando esas referencias dejen de ser necesarias.
 
-### Para Generar la Compilación de Producción:
-1. En la carpeta `frontend/`:
-   ```bash
-   npm run build
-   ```
-2. La carpeta generada `dist/` contiene los archivos listos para publicarse en cualquier servidor web o hosting compartido (cPanel).
+## Ejecución
+
+Desde la raíz, inicia PHP si todavía no está ejecutándose:
+
+```powershell
+& C:\xampp\php\php.exe -S 127.0.0.1:8000 -t backend/public backend/public/index.php
+```
+
+Desde `frontend/`, ejecuta `npm run dev` o `npm run build`. El frontend operativo usa su propia configuración Vite, Tailwind v4 y el proxy `/api`; el scaffold React de la raíz conserva su configuración separada. Consulta `docs/despliegue/guia_cpanel.md` para despliegue y los informes funcionales para las pruebas de cada módulo.

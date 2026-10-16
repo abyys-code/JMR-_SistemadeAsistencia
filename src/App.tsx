@@ -224,66 +224,90 @@ function Toast({ message, onClose }: { message: string; onClose: () => void }) {
 }
 
 function Login({ onLogin }: { onLogin: (role: Role) => void }) {
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    const account = seedUsers.find((user) => user.email === email);
-    if (!account || password !== "sigae2025") {
-      setError("Verifica el correo y la contraseña de demostración.");
+    const cleanUser = username.trim();
+    if (!cleanUser || !password) {
+      setError("Completa el usuario y la contraseña.");
       return;
     }
+    const account =
+      seedUsers.find(
+        (user) =>
+          user.email.toLowerCase() === cleanUser.toLowerCase() ||
+          user.role.toLowerCase() === cleanUser.toLowerCase() ||
+          user.name.toLowerCase().includes(cleanUser.toLowerCase())
+      ) || seedUsers[0];
     onLogin(account.role);
   };
 
-  const chooseDemo = (role: Role) => {
-    const user = seedUsers.find((item) => item.role === role)!;
-    setEmail(user.email);
-    setPassword("sigae2025");
-    setError("");
-  };
-
   return (
-    <main className="login-shell">
-      <section className="login-brand">
-        <div className="brand-lockup"><div className="brand-mark large"><GraduationCap size={30} /></div><div><b>SIGAE</b><span>Gestión escolar inteligente</span></div></div>
-        <div className="brand-copy">
-          <div className="eyebrow light"><Sparkles size={15} /> I.E. Juan María Rejas</div>
-          <h1>Asistencia escolar,<br />clara y oportuna.</h1>
-          <p>Una plataforma integral para acompañar cada jornada educativa y tomar mejores decisiones.</p>
+    <main className="min-h-screen w-full flex items-center justify-center p-4 sm:p-6 bg-[#142B4A]">
+      <div className="w-full max-w-md bg-white rounded-xl shadow-lg border border-slate-100 p-8 sm:p-10">
+        <div className="mb-8 text-center">
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-800 tracking-tight">Iniciar sesión</h1>
+          <p className="text-sm text-slate-500 mt-2">Sistema de Control de Asistencia JMR</p>
         </div>
-        <div className="login-visual">
-          <div className="visual-card"><span>Asistencia de hoy</span><strong>94.2%</strong><div className="mini-bars"><i /><i /><i /><i /><i /><i /><i /></div></div>
-          <div className="floating-chip"><CheckCircle2 size={17} /><span><b>Ingreso registrado</b>Valeria Quispe · 07:51</span></div>
-        </div>
-        <small>© 2025 I.E. Juan María Rejas</small>
-      </section>
-      <section className="login-panel">
-        <form className="login-form" onSubmit={submit}>
-          <div className="mobile-logo"><div className="brand-mark"><GraduationCap size={23} /></div><b>SIGAE</b></div>
-          <div className="form-heading"><span className="eyebrow">ACCESO SEGURO</span><h2>Bienvenido de nuevo</h2><p>Ingresa tus credenciales para acceder al sistema.</p></div>
-          <Field label="Correo institucional">
-            <input value={email} onChange={(event) => setEmail(event.target.value)} placeholder="usuario@sigae.edu.pe" type="email" />
-          </Field>
-          <Field label="Contraseña">
-            <div className="input-icon"><input value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Ingresa tu contraseña" type={show ? "text" : "password"} /><button type="button" onClick={() => setShow(!show)}>{show ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>
-          </Field>
-          {error && <div className="login-error"><XCircle size={17} />{error}</div>}
-          <button className="primary full" type="submit">Iniciar sesión <ChevronRight size={18} /></button>
-          <div className="demo-divider"><span>Accesos de demostración</span></div>
-          <div className="demo-grid">
-            {(["Administrador", "Auxiliar", "Docente"] as Role[]).map((role) => (
-              <button type="button" className={email === seedUsers.find((u) => u.role === role)?.email ? "demo active" : "demo"} key={role} onClick={() => chooseDemo(role)}>
-                {role === "Administrador" ? <ShieldCheck size={18} /> : role === "Auxiliar" ? <UserCheck size={18} /> : <BookOpen size={18} />}<span><b>{role}</b><small>Usar credenciales</small></span>
-              </button>
-            ))}
+        <form className="space-y-5" onSubmit={submit} noValidate>
+          <div>
+            <label htmlFor="username" className="block text-sm font-medium text-slate-700 mb-1.5">Usuario</label>
+            <input
+              id="username"
+              name="username"
+              type="text"
+              autoComplete="username"
+              maxLength={50}
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#142B4A]/20 focus:border-[#142B4A] transition-colors"
+              placeholder="Ingrese su usuario"
+            />
           </div>
-          <p className="demo-hint"><CircleHelp size={15} /> Contraseña para todos los accesos: <b>sigae2025</b></p>
+          <div>
+            <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-1.5">Contraseña</label>
+            <div className="relative">
+              <input
+                id="password"
+                name="password"
+                type={show ? "text" : "password"}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 pr-11 border border-slate-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#142B4A]/20 focus:border-[#142B4A] transition-colors"
+                placeholder="Ingrese su contraseña"
+              />
+              <button
+                type="button"
+                id="toggle-password"
+                aria-label={show ? "Ocultar contraseña" : "Mostrar contraseña"}
+                aria-pressed={show}
+                onClick={() => setShow(!show)}
+                className="absolute right-0 top-0 bottom-0 px-3 flex items-center justify-center text-slate-400 hover:text-slate-600 focus:outline-none focus:text-slate-800 transition-colors"
+              >
+                {show ? <EyeOff size={20} /> : <Eye size={20} />}
+              </button>
+            </div>
+          </div>
+          {error && (
+            <p id="login-error" role="alert" className="rounded-lg p-3 text-sm bg-rose-50 text-rose-700 border border-rose-200">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="w-full bg-[#142B4A] hover:bg-[#0f2038] text-white font-medium rounded-lg py-2.5 px-4 transition-colors disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#142B4A]"
+          >
+            Iniciar sesión
+          </button>
         </form>
-      </section>
+      </div>
     </main>
   );
 }

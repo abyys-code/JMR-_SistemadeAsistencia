@@ -1,7 +1,6 @@
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
 let csrfToken = null;
 export const api = {
-  getMode: () => 'api',
   setCsrfToken(token) { csrfToken = token; },
   async request(endpoint, options = {}) {
     const method = options.method || 'GET';

@@ -6,21 +6,6 @@ use App\Core\Response;
 
 abstract class BaseController
 {
-    protected function json($data, int $statusCode = 200): void
-    {
-        Response::json($data, $statusCode);
-    }
-
-    protected function success($data = [], string $message = 'Operación exitosa', int $statusCode = 200): void
-    {
-        Response::success($data, $message, $statusCode);
-    }
-
-    protected function error(string $message = 'Error en la solicitud', int $statusCode = 400, $errors = null): void
-    {
-        Response::error($message, $statusCode, $errors);
-    }
-
     protected function getJsonInput(): array
     {
         $raw = file_get_contents('php://input');

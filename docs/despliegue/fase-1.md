@@ -45,7 +45,7 @@ npm run dev
 
 Abre http://localhost:3000/#/auth/login. El proxy /api dirige a PHP:8000 y evita CORS. Vite puede elegir otro puerto si 3000 está ocupado; usa el que informa. Tras cambiar vite.config.js reinicia el proceso Vite existente si no se reinicia automáticamente. No necesitas iniciar Apache para el servidor PHP anterior.
 
-frontend/.env.example fija VITE_API_URL=/api y modo api. VITE_DATA_MODE no permite reactivar mocks en este flujo. Para un backend en Apache ajusta VITE_API_PROXY_TARGET a su directorio público (por ejemplo http://localhost/SistemaControlDeAsistenciaJMR/backend/public), sin agregar /api al target. No mezcles hostnames en accesos directos; usa siempre el frontend y su proxy.
+frontend/.env.example fija VITE_API_URL=/api. El cliente usa exclusivamente la API PHP; la configuración obsoleta de modo de datos se retiró en la revisión de organización del 16 de octubre. Para un backend en Apache ajusta VITE_API_PROXY_TARGET a su directorio público (por ejemplo http://localhost/SistemaControlDeAsistenciaJMR/backend/public), sin agregar /api al target. No mezcles hostnames en accesos directos; usa siempre el frontend y su proxy.
 
 Para hosting compila con npm run build y expón solo backend/public; conserva .env, app y bin fuera del directorio público. Publica API y frontend bajo un mismo dominio y ajusta VITE_API_URL al prefijo público real antes de compilar. Apache usa el .htaccess existente para el router. No uses php -S en producción.
 
