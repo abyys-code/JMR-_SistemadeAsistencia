@@ -14,6 +14,10 @@ export const api = {
       throw new Error('No se pudo conectar con SIGAE. Comprueba que el backend PHP esté activo.');
     }
     let payload;
+    if (response.ok && options.responseType === 'blob') {
+      if (!response.headers.get('Content-Type')?.includes('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) throw new Error('La API no devolvió un archivo Excel válido.');
+      return response.blob();
+    }
     try { payload = await response.json(); } catch {
       throw new Error('El backend no devolvió JSON. Revisa la URL de la API y el servidor PHP.');
     }

@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",
+    "@zxing/browser": "^0.2.1",
+    "qrcode": "^1.5.4",
     "tailwindcss": "^4.0.0"
   },
   "devDependencies": {

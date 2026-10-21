@@ -1,30 +1,62 @@
-/**
- * Vista de Reportes
- */
-
+import { reportService as service } from '../../services/reportService.js';
 import { createCard } from '../../components/ui/Card.js';
+import { escapeHtml as esc } from '../../utils/escapeHtml.js';
 
-export function renderReportesPage() {
-  const container = document.createElement('div');
-  container.className = 'space-y-6';
+const labels={PRESENTE:'Presentes',TARDANZA:'Tardanzas',FALTA:'Faltas',JUSTIFICADO:'Justificados'};
+const colors={PRESENTE:'#2563eb',TARDANZA:'#f59e0b',FALTA:'#ef4444',JUSTIFICADO:'#8b5cf6'};
+const option=(v,t)=>`<option value="${esc(v)}">${esc(t)}</option>`;
+const field=(name,title,content)=>`<label class="text-sm block">${title}<select name="${name}" class="form-input mt-1">${content}</select></label>`;
 
-  const content = `
-    <div class="text-center py-10 space-y-3">
-      <div class="w-12 h-12 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center mx-auto text-xl font-bold">
-        📊
-      </div>
-      <h4 class="text-base font-semibold text-slate-800">Generador de Reportes y Exportación</h4>
-      <p class="text-xs text-slate-500 max-w-md mx-auto">
-        Filtros de asistencia por fecha, grado, sección y estudiante con soporte previsto para exportación a Excel.
-      </p>
-    </div>
-  `;
-
-  container.innerHTML = createCard({
-    title: 'Reportes de Asistencia',
-    subtitle: 'Navegación Hash funcional (#/reportes)',
-    content
-  });
-
-  return container;
+export async function renderReportesPage(){
+  const page=document.createElement('section');page.className='space-y-5 min-w-0';page.textContent='Cargando filtros de reportes…';
+  let catalog;try{catalog=await service.catalog();}catch(e){page.innerHTML=`<p role="alert" class="text-red-700">${esc(e.message)}</p>`;return page;}
+  page.innerHTML=`<div><h2 class="text-xl font-semibold">Reportes de asistencia</h2><p class="text-sm text-slate-500 mt-1">Consulta, analiza y descarga los registros de Primaria y Secundaria.</p></div>
+    ${createCard({title:'Criterios del reporte',content:`<form id="report-filters" class="space-y-4"><div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    ${field('anio_escolar_id','Año escolar',option('','Seleccionar año')+catalog.anios.map(y=>option(y.id,y.anio+(!Number(y.estado)?' · Cerrado':''))).join(''))}
+    ${field('tipo','Tipo de reporte',option('diario','Diario')+option('mensual','Mensual')+option('bimestral','Bimestral (fechas institucionales)')+option('rango','Rango de fechas'))}
+    <label class="text-sm block">Fecha inicial<input name="fecha_inicio" type="date" class="form-input mt-1" required></label><label class="text-sm block">Fecha final<input name="fecha_fin" type="date" class="form-input mt-1" required></label>
+    ${field('nivel_id','Nivel educativo',option('','Todos los niveles')+catalog.niveles.map(n=>option(n.id,n.nombre)).join(''))}
+    ${field('grado_id','Grado',option('','Todos los grados'))}${field('seccion_id','Sección',option('','Todas las secciones'))}
+    ${field('estado','Estado de asistencia',option('','Todos los estados')+Object.entries(labels).map(([k,v])=>option(k,v)).join(''))}
+    <label class="text-sm block sm:col-span-2">Buscar estudiante por apellido o código<div class="flex gap-2 mt-1"><input name="busqueda" class="form-input" maxlength="100" placeholder="Apellidos o código"><button type="button" id="report-find" class="student-secondary">Buscar</button></div></label>
+    ${field('estudiante_id','Estudiante',option('','Todos los estudiantes'))}</div><p id="report-help" class="text-xs text-slate-500"></p><p id="report-student-help" class="text-xs text-slate-500" aria-live="polite"></p>
+    <div class="flex flex-wrap gap-3"><button type="submit" class="student-primary">Consultar reporte</button><button type="button" id="report-clear" class="student-secondary">Limpiar filtros</button><button type="button" id="report-export" class="student-secondary" disabled>Descargar reporte actual (.xlsx)</button></div></form>`})}
+    <p id="report-error" role="alert" class="hidden rounded-xl bg-red-50 text-red-700 p-4 text-sm"></p><p id="report-notice" role="status" class="text-sm text-slate-500"></p><div id="report-results" class="space-y-5 min-w-0"></div>`;
+  const form=page.querySelector('form'),results=page.querySelector('#report-results'),error=page.querySelector('#report-error'),exportButton=page.querySelector('#report-export');
+  let data=null,loaded=null,version=0,studentVersion=0,view='resumen',currentPage=1,busy=false,disposed=false;
+  const values=()=>Object.fromEntries([...new FormData(form)].filter(([k])=>k!=='busqueda'));
+  const same=()=>loaded&&JSON.stringify(values())===JSON.stringify(loaded);
+  function fail(message=''){error.textContent=message;error.classList.toggle('hidden',!message);}
+  function updateExport(){exportButton.disabled=busy||!data?.items.length||!same();page.querySelector('#report-notice').textContent=data&&!same()?'Los filtros cambiaron. Consulta para actualizar los resultados y habilitar la descarga.':'';}
+  function dependent(levelChanged=false){
+    const grade=form.elements.grado_id,section=form.elements.seccion_id,previous=grade.value,oldSection=section.value;
+    grade.innerHTML=option('','Todos los grados')+catalog.grados.filter(g=>!form.elements.nivel_id.value||String(g.nivel_id)===form.elements.nivel_id.value).map(g=>option(g.id,g.nombre)).join('');
+    if(!levelChanged)grade.value=previous;
+    section.innerHTML=option('','Todas las secciones')+catalog.secciones.filter(s=>{const g=catalog.grados.find(g=>String(g.id)===String(s.grado_id));return (!grade.value||String(s.grado_id)===grade.value)&&(!form.elements.nivel_id.value||String(g?.nivel_id)===form.elements.nivel_id.value);}).map(s=>{const g=catalog.grados.find(g=>String(g.id)===String(s.grado_id));return option(s.id,`${g?.nombre} · ${s.nombre}`);}).join('');
+    if(!levelChanged)section.value=oldSection;form.elements.estudiante_id.innerHTML=option('','Todos los estudiantes');page.querySelector('#report-student-help').textContent='';studentVersion++;updateExport();
+  }
+  function period(){const type=form.elements.tipo.value;form.elements.fecha_fin.readOnly=type==='diario';if(type==='diario')form.elements.fecha_fin.value=form.elements.fecha_inicio.value;
+    if(type==='mensual'&&form.elements.fecha_inicio.value){const d=form.elements.fecha_inicio.value;const year=catalog.anios.find(y=>String(y.id)===form.elements.anio_escolar_id.value);const last=new Date(Number(d.slice(0,4)),Number(d.slice(5,7)),0).getDate();form.elements.fecha_inicio.value=year? [d.slice(0,7)+'-01',year.fecha_inicio].sort().at(-1):d.slice(0,7)+'-01';form.elements.fecha_fin.value=year?[d.slice(0,7)+'-'+last,year.fecha_fin].sort()[0]:d.slice(0,7)+'-'+last;}
+    page.querySelector('#report-help').textContent=type==='bimestral'?'Indica las fechas del bimestre aprobadas por la institución. El sistema no presupone sus límites.':'Los días sin registros no se consideran faltas. El periodo máximo es de 366 días.';updateExport();}
+  async function findStudent(){if(!form.elements.anio_escolar_id.value){fail('Selecciona primero un año escolar.');return;}const v=++studentVersion,button=page.querySelector('#report-find');button.disabled=true;fail();try{const response=await service.students({...values(),q:form.elements.busqueda.value});if(disposed||v!==studentVersion)return;form.elements.estudiante_id.innerHTML=option('','Todos los estudiantes')+response.items.map(s=>option(s.id,`${s.nombre} · ${s.codigo_estudiante}`)).join('');page.querySelector('#report-student-help').textContent=response.hay_mas?'Se muestran 50 coincidencias. Escribe un apellido o código más preciso.':`${response.items.length} estudiantes encontrados. Selecciona uno para consultar su historial.`;updateExport();}catch(e){if(!disposed)fail(e.message);}finally{button.disabled=false;}}
+  function charts(){const max=Math.max(...data.dias.map(d=>d.total),1);return `<div class="grid lg:grid-cols-3 gap-5">${createCard({title:'Distribución de estados',content:Object.entries(labels).map(([k,label])=>`<div class="mb-4 text-sm"><div class="flex justify-between gap-3"><span>${label}</span><b>${data.resumen.estados[k]}</b></div><div class="h-2 bg-slate-100 rounded-full mt-2"><div class="h-2 rounded-full" style="width:${100*data.resumen.estados[k]/data.resumen.registros}%;background:${colors[k]}"></div></div></div>`).join('')})}
+    ${createCard({title:'Asistencia por fecha',className:'lg:col-span-2 min-w-0',subtitle:'Registros por fecha. Cada segmento indica su cantidad.',content:`<div class="flex flex-wrap gap-3 mb-5 text-xs">${Object.entries(labels).map(([k,label])=>`<span><i class="inline-block w-2 h-2 rounded-full mr-1" style="background:${colors[k]}"></i>${label}</span>`).join('')}</div><div class="overflow-x-auto"><div class="flex gap-3 items-end h-60" style="min-width:${Math.max(data.dias.length*60,260)}px">${data.dias.map(d=>`<div class="flex flex-col justify-end flex-1 min-w-10 h-full text-center"><span class="text-xs text-slate-500 mb-1">${d.total}</span><div class="flex flex-col-reverse justify-start" style="height:${180*d.total/max}px">${Object.keys(labels).filter(k=>d.estados[k]).map(k=>`<div title="${esc(d.fecha)} · ${labels[k]}: ${d.estados[k]}" style="height:${100*d.estados[k]/d.total}%;background:${colors[k]}" class="text-white text-xs overflow-hidden">${d.estados[k]}</div>`).join('')}</div><span class="text-xs mt-2 whitespace-nowrap">${esc(d.fecha.slice(5))}</span></div>`).join('')}</div></div>`})}</div>`;}
+  function render(){if(!data)return;if(!data.items.length){results.innerHTML=createCard({title:'Sin resultados',content:'<p class="text-sm text-slate-500">No existen asistencias registradas para estos criterios. No se generará un archivo vacío.</p>'});updateExport();return;}
+    const s=data.resumen;results.innerHTML=`<div class="rounded-xl bg-[#121936] text-white p-5"><h3 class="font-semibold">Consolidado de asistencia · ${esc(data.anio.anio)}</h3><p class="text-sm mt-2">${esc(loaded.fecha_inicio)} al ${esc(loaded.fecha_fin)} · ${esc(data.institucion)}</p><p class="text-xs mt-2 text-slate-300">Estudiantes con registros coincidentes. Justificados incluidos en el total de registros.</p></div>
+    ${data.avisos.map(w=>`<p class="bg-amber-50 text-amber-900 p-3 rounded-lg text-sm">${esc(w)}</p>`).join('')}
+    <div class="grid grid-cols-2 lg:grid-cols-6 gap-3">${[['Estudiantes únicos',s.estudiantes],['Registros',s.registros],...Object.entries(labels).map(([k,v])=>[v,s.estados[k]])].map(([label,n])=>`<div class="rounded-xl bg-white border border-slate-200 p-4"><p class="text-xs text-slate-500">${label}</p><b class="block text-2xl mt-2">${n}</b></div>`).join('')}</div>${charts()}
+    <div class="flex flex-wrap gap-3" role="group" aria-label="Vista del reporte"><button data-view="resumen" class="${view==='resumen'?'student-primary':'student-secondary'}" aria-pressed="${view==='resumen'}">Resumen por grado y sección</button><button data-view="detalle" class="${view==='detalle'?'student-primary':'student-secondary'}" aria-pressed="${view==='detalle'}">Detalle de asistencia</button></div><div id="report-table"></div>`;
+    renderTable();results.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;currentPage=1;render();});updateExport();}
+  function renderTable(){const table=results.querySelector('#report-table');if(view==='resumen'){table.innerHTML=createCard({title:'Resumen por grado y sección',subtitle:'% asistencia = (Presentes + Tardanzas) / registros, incluidos justificados. No mide cobertura de matrícula.',content:`<div class="overflow-x-auto"><table class="w-full text-sm text-left whitespace-nowrap"><thead class="bg-slate-50 text-xs text-slate-500"><tr>${['Nivel / Grado / Sección','Estudiantes únicos','Registros',...Object.values(labels),'% asistencia'].map(t=>`<th class="p-3">${t}</th>`).join('')}</tr></thead><tbody>${data.grupos.map(g=>`<tr class="border-b border-slate-100"><td class="p-3">${esc(g.nivel+' / '+g.grado+' '+g.seccion)}</td><td class="p-3">${g.estudiantes}</td><td class="p-3">${g.registros}</td>${Object.keys(labels).map(k=>`<td class="p-3">${g.estados[k]}</td>`).join('')}<td class="p-3"><div class="flex items-center gap-2"><span class="w-20 h-1.5 bg-slate-100 rounded"><i class="block h-1.5 rounded bg-emerald-500" style="width:${g.porcentaje}%"></i></span>${g.porcentaje}%</div></td></tr>`).join('')}</tbody></table></div>`});return;}
+    const rows=data.items.slice((currentPage-1)*50,currentPage*50);table.innerHTML=createCard({title:'Detalle de asistencia',subtitle:`${data.items.length} registros · Página ${currentPage} de ${Math.ceil(data.items.length/50)}`,content:`<div class="overflow-x-auto"><table class="w-full text-sm text-left whitespace-nowrap"><thead class="bg-slate-50 text-xs text-slate-500"><tr>${['Estudiante','Nivel / Aula','Fecha','Modalidad','Hora ingreso','Estado vigente','Método'].map(t=>`<th class="p-3">${t}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr class="border-b border-slate-100"><td class="p-3">${esc(r.apellidos+', '+r.nombres)}</td><td class="p-3">${esc(r.nivel+' / '+r.grado+' '+r.seccion)}</td><td class="p-3">${esc(r.fecha)}</td><td class="p-3">${esc(r.modalidad)}</td><td class="p-3">${esc(r.hora_ingreso?.slice(11)||'No registrado')}</td><td class="p-3">${esc(labels[r.estado]||r.estado)}</td><td class="p-3">${esc(r.tipo_registro)}</td></tr>`).join('')}</tbody></table></div><div class="flex justify-end gap-3 mt-4"><button data-prev class="student-secondary" ${currentPage===1?'disabled':''}>Anterior</button><button data-next class="student-secondary" ${currentPage*50>=data.items.length?'disabled':''}>Siguiente</button></div>`});table.querySelector('[data-prev]').onclick=()=>{currentPage--;renderTable();};table.querySelector('[data-next]').onclick=()=>{currentPage++;renderTable();};}
+  async function load(){if(!form.reportValidity()||busy)return;fail();if(!form.elements.anio_escolar_id.value){fail('Selecciona un año escolar.');return;}if(form.elements.fecha_inicio.value>form.elements.fecha_fin.value){fail('La fecha inicial no puede ser posterior a la final.');return;}const filters=values(),v=++version;busy=true;updateExport();results.textContent='Consultando asistencia en MySQL…';results.setAttribute('aria-busy','true');try{const response=await service.list(filters);if(disposed||v!==version)return;data=response;loaded=filters;currentPage=1;render();}catch(e){data=null;loaded=null;results.replaceChildren();fail(e.message);}finally{busy=false;results.removeAttribute('aria-busy');updateExport();}}
+  form.onsubmit=e=>{e.preventDefault();load();};form.oninput=updateExport;
+  form.elements.tipo.onchange=period;form.elements.fecha_inicio.onchange=period;
+  form.elements.anio_escolar_id.onchange=()=>{const y=catalog.anios.find(y=>String(y.id)===form.elements.anio_escolar_id.value);if(y){const d=catalog.fecha_actual>=y.fecha_inicio&&catalog.fecha_actual<=y.fecha_fin?catalog.fecha_actual:y.fecha_inicio;form.elements.fecha_inicio.min=form.elements.fecha_fin.min=y.fecha_inicio;form.elements.fecha_inicio.max=form.elements.fecha_fin.max=y.fecha_fin;form.elements.fecha_inicio.value=form.elements.fecha_fin.value=d;}dependent();period();};
+  form.elements.nivel_id.onchange=()=>dependent(true);form.elements.grado_id.onchange=()=>{form.elements.seccion_id.value='';dependent();};form.elements.seccion_id.onchange=()=>{studentVersion++;form.elements.estudiante_id.innerHTML=option('','Todos los estudiantes');updateExport();};
+  page.querySelector('#report-find').onclick=findStudent;form.elements.busqueda.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();findStudent();}};
+  page.querySelector('#report-clear').onclick=()=>{form.reset();data=null;loaded=null;version++;studentVersion++;results.replaceChildren();fail();form.elements.anio_escolar_id.value=String(catalog.anio_vigente_id||'');form.elements.anio_escolar_id.onchange();dependent(true);period();};
+  exportButton.onclick=async()=>{if(busy||!same()||!data?.items.length)return;busy=true;updateExport();fail();exportButton.textContent='Preparando Excel…';try{const blob=await service.excel(loaded,data.revision);if(disposed)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`asistencia-${loaded.fecha_inicio}-${loaded.fecha_fin}.xlsx`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){fail(e.message);}finally{busy=false;exportButton.textContent='Descargar reporte actual (.xlsx)';updateExport();}};
+  page.dispose=()=>{disposed=true;version++;studentVersion++;};form.elements.anio_escolar_id.value=String(catalog.anio_vigente_id||'');dependent();if(catalog.anio_vigente_id){form.elements.anio_escolar_id.onchange();await load();}else period();return page;
 }
+export default renderReportesPage;

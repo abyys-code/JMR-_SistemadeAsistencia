@@ -1,4 +1,5 @@
 import { studentService } from '../../services/studentService.js';
+import { attachStudentQr } from '../../components/ui/StudentQrSection.js';
 import { authService } from '../../services/authService.js';
 import { createCard } from '../../components/ui/Card.js';
 import { createModal } from '../../components/ui/Modal.js';
@@ -54,6 +55,7 @@ export async function renderEstudiantesPage() {
     const names={nombres:'Nombres',apellidos:'Apellidos',tipo_documento:'Tipo de documento',numero_documento:'Número de documento',genero:'Género',correo:'Correo electrónico',telefono:'Teléfono'};
     const person=data=>`<dl class="grid sm:grid-cols-2 gap-3 text-sm">${Object.keys(names).map(key=>`<div><dt class="text-xs text-slate-500">${names[key]}</dt><dd class="mt-1 break-words">${esc(data[key] || 'Sin información')}</dd></div>`).join('')}</dl>`;
     modal.body.innerHTML=`<div class="space-y-6"><section><h3 class="font-semibold mb-4">${esc(student.nombres)} ${esc(student.apellidos)}</h3>${person(student)}<p class="mt-4 text-sm">Código: ${esc(student.codigo_estudiante)} · Estado: ${esc(student.estado)}</p></section><section class="border-t border-slate-200 pt-4"><h3 class="font-semibold mb-4">Apoderados</h3>${data.apoderados.length ? data.apoderados.map(a=>`<div class="rounded-xl bg-slate-50 p-4 mt-3"><p class="text-sm font-semibold mb-3">${esc(a.parentesco)}${Number(a.es_principal)===1 ? ' · Principal' : ''}</p>${person(a)}</div>`).join('') : '<p class="text-sm text-slate-500">Sin apoderados registrados.</p>'}</section><section class="border-t border-slate-200 pt-4"><h3 class="font-semibold mb-4">Matrículas e historial académico</h3>${data.matriculas.length ? data.matriculas.map(m=>`<div class="rounded-xl bg-slate-50 p-4 mt-3 text-sm"><b>Año ${esc(m.anio)}</b><p class="mt-2">${esc(m.nivel)} · ${esc(m.grado)} · Sección ${esc(m.seccion)}</p><p class="text-xs text-slate-500 mt-2">${esc(m.estado)} · Matrícula: ${esc(m.fecha_matricula)}</p></div>`).join('') : '<p class="text-sm text-slate-500">Sin matrículas.</p>'}</section></div>`;
+    attachStudentQr(modal.body,student.id);
   }
   async function saved(data, editing) {
     notice(editing ? 'Cambios guardados en MySQL. Las matrículas históricas se conservaron.' : 'Estudiante, apoderado principal y matrícula registrados en MySQL.');

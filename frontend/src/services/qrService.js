@@ -1,0 +1,7 @@
+import { api } from './api.js';
+export const qrService={
+  student:id=>api.get(`/estudiantes/qr?id=${encodeURIComponent(id)}`),
+  manage:(id,action,revision,motivo)=>api.post(`/estudiantes/qr/${action}?id=${encodeURIComponent(id)}`,{revision,motivo}),
+  status:()=>api.get('/control-qr'),
+  scan:token=>api.post('/control-qr',{token}),
+};

@@ -1,0 +1,27 @@
+<?php
+namespace App\Controllers;
+use App\Core\HttpException;
+use App\Core\Response;
+use App\Middleware\RoleMiddleware;
+use App\Models\AttendanceReport;
+use App\Services\ReportWorkbook;
+
+class ReportController extends BaseController
+{
+    public function read(string $mode='list'):void
+    {
+        RoleMiddleware::handle(['ADMINISTRADOR','AUXILIAR']);$model=new AttendanceReport();
+        if($mode==='catalog')Response::success($model->catalog());
+        if($mode==='students')Response::success($model->students($_GET));
+        $report=$model->listing($_GET);
+        if($mode==='excel'){
+            if(!is_string($_GET['revision']??null)||!hash_equals($report['revision'],$_GET['revision']))throw new HttpException('Los datos cambiaron. Vuelve a consultar antes de descargar el reporte.',409);
+            if(!$report['items'])throw new HttpException('No hay registros para exportar.',422);
+            $bytes=(new ReportWorkbook())->build($report);
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="asistencia-'.$report['filtros']['fecha_inicio'].'-'.$report['filtros']['fecha_fin'].'.xlsx"');
+            header('Content-Length: '.strlen($bytes));header('Cache-Control: no-store');echo $bytes;exit;
+        }
+        Response::success($report);
+    }
+}

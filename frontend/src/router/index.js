@@ -5,7 +5,7 @@ import { renderLayout, initLayout } from '../components/layout/Layout.js';
 import { updateSidebarActiveLink } from '../components/layout/Sidebar.js';
 import { updateHeaderTitle } from '../components/layout/Header.js';
 export class HashRouter {
-  constructor(rootId) { this.root = document.getElementById(rootId); this.version = 0; this.layoutUser = null; }
+  constructor(rootId) { this.root = document.getElementById(rootId); this.version = 0; this.layoutUser = null; this.dispose = null; }
   async init() {
     this.root.textContent = 'Conectando con SIGAE…';
     let error = '';
@@ -18,14 +18,22 @@ export class HashRouter {
     if (error) this.showLogin(error); else this.handleRouting();
   }
   showLogin(message = '') {
+    this.dispose?.(); this.dispose=null;
     this.version++; this.layoutUser = null;
     history.replaceState(null, '', '#/auth/login'); document.title = 'Iniciar sesión - SIGAE';
     this.root.replaceChildren(renderLoginPage(() => { location.hash = DEFAULT_ROUTE; }, message));
   }
   async handleRouting() {
+    this.dispose?.(); this.dispose=null;
     if (!authService.isAuthenticated()) { this.showLogin(); return; }
     if (!location.hash || location.hash === '#/' || location.hash === '#/auth/login') { location.hash = DEFAULT_ROUTE; return; }
     const user = authService.getCurrentUser();
+    const requested=routes.find(r=>r.path===location.hash);
+    if(requested?.standalone && requested.roles.includes(user.rol)){
+      this.layoutUser=null;const version=++this.version;document.title=`${requested.title} - SIGACE`;this.root.textContent='Consultando control de ingreso…';
+      try{const page=await requested.render();if(version===this.version){this.root.replaceChildren(page);this.dispose=()=>page.dispose?.();}else page.dispose?.();}
+      catch(error){if(version===this.version)this.message(this.root,'No se pudo abrir el control de ingreso',error.message);}return;
+    }
     if (this.layoutUser !== `${user.id}:${user.rol}`) {
       this.root.innerHTML = renderLayout(); initLayout(); this.layoutUser = `${user.id}:${user.rol}`;
     }

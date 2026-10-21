@@ -1,0 +1,78 @@
+<?php
+namespace App\Models;
+
+use App\Core\Database;
+use App\Core\HttpException;
+use App\Services\StudentInput;
+use PDO;
+
+/** Read-only reporting. All totals and exports are derived from the same filtered rows. */
+class AttendanceReport extends BaseModel
+{
+    public const STATES=['PRESENTE','TARDANZA','FALTA','JUSTIFICADO'];
+    public function __construct(?PDO $db=null){$this->db=$db??Database::getConnection();}
+    private function rows(string $sql,array $params=[]):array{$s=$this->db->prepare($sql);$s->execute($params);return $s->fetchAll();}
+    public function catalog():array{return (new Student($this->db))->catalog()+['estados'=>self::STATES,'fecha_actual'=>date('Y-m-d')];}
+    private function filters(array $input):array
+    {
+        $year=StudentInput::id($input['anio_escolar_id']??null,'año escolar');
+        $years=$this->rows('SELECT id,anio,fecha_inicio,fecha_fin,estado FROM anios_escolares WHERE id=?',[$year]);
+        if(!$years)throw new HttpException('Año escolar no encontrado.',404);
+        $start=Academic::date($input['fecha_inicio']??null);$end=Academic::date($input['fecha_fin']??null);
+        if($start>$end)throw new HttpException('La fecha inicial no puede ser posterior a la final.');
+        if((new \DateTimeImmutable($start))->diff(new \DateTimeImmutable($end))->days>365)throw new HttpException('Consulta un periodo de hasta 366 días.');
+        if($start<$years[0]['fecha_inicio']||$end>$years[0]['fecha_fin'])throw new HttpException('El periodo debe estar dentro de las fechas del año escolar.');
+        $type=$input['tipo']??'rango';if(!in_array($type,['diario','mensual','bimestral','rango'],true))throw new HttpException('Tipo de reporte inválido.');
+        if($type==='diario'&&$start!==$end)throw new HttpException('El reporte diario requiere una sola fecha.');
+        if($type==='mensual'&&substr($start,0,7)!==substr($end,0,7))throw new HttpException('El reporte mensual debe pertenecer a un mismo mes.');
+        $result=['anio_escolar_id'=>$year,'fecha_inicio'=>$start,'fecha_fin'=>$end,'tipo'=>$type];$labels=[];
+        foreach(['nivel_id'=>'niveles','grado_id'=>'grados','seccion_id'=>'secciones','estudiante_id'=>'estudiantes'] as $key=>$table){
+            $id=isset($input[$key])&&$input[$key]!==''?StudentInput::id($input[$key],$key):null;$result[$key]=$id;
+            if($id){$rows=$this->rows('SELECT * FROM '.$table.' WHERE id=?',[$id]);if(!$rows)throw new HttpException('El filtro seleccionado ya no existe.',404);$labels[$key]=$rows[0];}
+        }
+        if(isset($labels['grado_id'],$labels['nivel_id'])&&(int)$labels['grado_id']['nivel_id']!==$result['nivel_id'])throw new HttpException('El grado no pertenece al nivel seleccionado.');
+        if(isset($labels['seccion_id'])){
+            $g=$this->rows('SELECT nivel_id FROM grados WHERE id=?',[$labels['seccion_id']['grado_id']])[0];
+            if(($result['grado_id']&&(int)$labels['seccion_id']['grado_id']!==$result['grado_id'])||($result['nivel_id']&&(int)$g['nivel_id']!==$result['nivel_id']))throw new HttpException('La sección no pertenece al grado o nivel seleccionado.');
+        }
+        $state=$input['estado']??'';if(!is_string($state)||($state!==''&&!in_array($state,self::STATES,true)))throw new HttpException('Estado de asistencia inválido.');$result['estado']=$state;
+        return [$result,$years[0]];
+    }
+    public function students(array $input):array
+    {
+        $year=StudentInput::id($input['anio_escolar_id']??null,'año escolar');$params=[$year];$where=' WHERE m.anio_escolar_id=?';
+        foreach(['nivel_id'=>'g.nivel_id','grado_id'=>'s.grado_id','seccion_id'=>'s.id']as$key=>$column)if(!empty($input[$key])){$where.=" AND $column=?";$params[]=StudentInput::id($input[$key],$key);}
+        $q=StudentInput::text($input,'q',100,false);
+        if($q!==null){$q='%'.str_replace(['!','%','_'],['!!','!%','!_'],$q).'%';$where.=" AND (CONCAT(p.apellidos,' ',p.nombres) LIKE ? ESCAPE '!' OR e.codigo_estudiante LIKE ? ESCAPE '!')";array_push($params,$q,$q);}
+        $rows=$this->rows("SELECT e.id,CONCAT(p.apellidos,', ',p.nombres) AS nombre,e.codigo_estudiante FROM matriculas m JOIN estudiantes e ON e.id=m.estudiante_id JOIN personas p ON p.id=e.persona_id JOIN secciones s ON s.id=m.seccion_id JOIN grados g ON g.id=s.grado_id".$where.' ORDER BY p.apellidos,p.nombres,e.id LIMIT 51',$params);
+        return ['items'=>array_slice($rows,0,50),'hay_mas'=>count($rows)>50];
+    }
+    public function listing(array $input):array
+    {
+        [$filters,$year]=$this->filters($input);$params=[$filters['anio_escolar_id'],$filters['fecha_inicio'],$filters['fecha_fin']];
+        $where=' WHERE m.anio_escolar_id=? AND c.fecha BETWEEN ? AND ? AND c.anio_escolar_id=m.anio_escolar_id';
+        foreach(['nivel_id'=>'n.id','grado_id'=>'g.id','seccion_id'=>'s.id','estudiante_id'=>'e.id']as$key=>$column)if($filters[$key]){$where.=" AND $column=?";$params[]=$filters[$key];}
+        $canonical="CASE UPPER(a.estado) WHEN 'PUNTUAL' THEN 'PRESENTE' WHEN 'AUSENTE' THEN 'FALTA' ELSE UPPER(a.estado) END";
+        if($filters['estado']!==''){$where.=" AND $canonical=?";$params[]=$filters['estado'];}
+        // The single SELECT supplies names, calendar, state and update version consistently.
+        $items=$this->rows("SELECT a.id,a.estado AS estado_original,a.estado_anterior,a.tipo_registro,a.hora_ingreso,a.fecha_hora_actualizacion,a.fecha_hora_registro,e.id AS estudiante_id,m.id AS matricula_id,e.codigo_estudiante,p.nombres,p.apellidos,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion,s.id AS seccion_id,c.fecha,c.modalidad,j.id AS justificacion_id FROM asistencias a JOIN matriculas m ON m.id=a.matricula_id JOIN estudiantes e ON e.id=m.estudiante_id JOIN personas p ON p.id=e.persona_id JOIN secciones s ON s.id=m.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN calendario_escolar c ON c.id=a.calendario_escolar_id LEFT JOIN justificaciones j ON j.asistencia_id=a.id".$where.' ORDER BY n.nombre,g.nombre,s.nombre,p.apellidos,p.nombres,e.id,c.fecha LIMIT 30001',$params);
+        if(count($items)>30000)throw new HttpException('El reporte supera 30 000 registros. Reduce el periodo o selecciona un nivel o sección.',422);
+        $summary=array_fill_keys(self::STATES,0);$students=[];$groups=[];$days=[];$warnings=[];
+        foreach($items as &$row){
+            $row['estado']=Attendance::state($row['estado_original']);$students[$row['estudiante_id']]=true;
+            if(isset($summary[$row['estado']]))$summary[$row['estado']]++;else $warnings['estado']='Existen estados históricos no reconocidos. Se conservan en el detalle.';
+            if(!in_array($row['modalidad'],['PRESENCIAL','VIRTUAL'],true))$warnings['calendario']='Existen registros en jornadas no lectivas. Se conservan como inconsistencias históricas; no se generan faltas adicionales.';
+            if($row['justificacion_id']&&$row['estado']!=='JUSTIFICADO')$warnings['justificaciones']='Hay justificaciones asociadas a otro estado vigente. El reporte conserva el estado de asistencia y no lo modifica automáticamente.';
+            $key=$row['seccion_id'];
+            if(!isset($groups[$key]))$groups[$key]=['nivel'=>$row['nivel'],'grado'=>$row['grado'],'seccion'=>$row['seccion'],'estudiantes'=>[],'registros'=>0,'estados'=>array_fill_keys(self::STATES,0)];
+            $groups[$key]['estudiantes'][$row['estudiante_id']]=true;$groups[$key]['registros']++;
+            if(isset($groups[$key]['estados'][$row['estado']]))$groups[$key]['estados'][$row['estado']]++;
+            if(!isset($days[$row['fecha']]))$days[$row['fecha']]=['fecha'=>$row['fecha'],'total'=>0,'estados'=>array_fill_keys(self::STATES,0)];
+            $days[$row['fecha']]['total']++;if(isset($days[$row['fecha']]['estados'][$row['estado']]))$days[$row['fecha']]['estados'][$row['estado']]++;
+        }unset($row);
+        foreach($groups as &$group){$group['estudiantes']=count($group['estudiantes']);$group['porcentaje']=$group['registros']?round(100*($group['estados']['PRESENTE']+$group['estados']['TARDANZA'])/$group['registros'],2):null;}unset($group);ksort($days);
+        $calendar=$this->rows('SELECT fecha,modalidad FROM calendario_escolar WHERE anio_escolar_id=? AND fecha BETWEEN ? AND ? ORDER BY fecha',[$filters['anio_escolar_id'],$filters['fecha_inicio'],$filters['fecha_fin']]);
+        $result=['filtros'=>$filters,'anio'=>$year,'institucion'=>'I.E. Juan María Rejas','items'=>$items,'resumen'=>['estudiantes'=>count($students),'registros'=>count($items),'estados'=>$summary],'grupos'=>array_values($groups),'dias'=>array_values($days),'calendario'=>$calendar,'avisos'=>array_values($warnings)];
+        $result['revision']=hash('sha256',json_encode($result));$result['generado_en']=date('Y-m-d H:i:s');return $result;
+    }
+}
