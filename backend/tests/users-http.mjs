@@ -16,6 +16,17 @@ class Client {
 }
 const anonymous=new Client();assert.equal((await anonymous.request('/usuarios')).status,401);assert.equal((await anonymous.request('/docentes')).status,401);
 const admin=new Client(),auxiliary=new Client(),teacher=new Client();await admin.login(fixture.accounts.ADMINISTRADOR);await auxiliary.login(fixture.accounts.AUXILIAR);await teacher.login(fixture.accounts.DOCENTE);
+// Cookie jars represent independent browser profiles/devices.
+assert.equal(new Set([admin.cookie,auxiliary.cookie,teacher.cookie]).size,3);
+assert.equal(new Set([admin.token,auxiliary.token,teacher.token]).size,3);
+const identities=await Promise.all([admin,auxiliary,teacher].map(client=>client.request('/auth/me')));
+for(const [index,role] of ['ADMINISTRADOR','AUXILIAR','DOCENTE'].entries()){
+  assert.equal(identities[index].status,200);
+  assert.equal(identities[index].data.user.id,fixture.accounts[role].id);
+  assert.equal(identities[index].data.user.rol,role);
+}
+const forgedCsrf=await fetch(base+'/auth/logout',{method:'POST',headers:{Cookie:teacher.cookie,'X-CSRF-Token':admin.token}});
+assert.equal(forgedCsrf.status,419);
 for(const client of [auxiliary,teacher])for(const path of ['/usuarios','/docentes','/usuarios/roles','/usuarios/persona?tipo_documento=PRUEBA&numero_documento=XX'])assert.equal((await client.request(path)).status,403);
 for(const client of [auxiliary,teacher]){assert.equal((await client.request('/usuarios','POST',{})).status,403);assert.equal((await client.request('/docentes','POST',{})).status,403);}
 assert.equal((await admin.request('/usuarios','POST',{},false)).status,419);
@@ -54,5 +65,16 @@ const otherCreated=await admin.request('/usuarios','POST',other);assert.equal(ot
 const otherEdit={...other,revision:otherCreated.data.revision,persona:{...other.persona,apellidos:'Auxiliar editado'}};delete otherEdit.password;delete otherEdit.password_confirmation;
 const otherUpdated=await admin.request(`/usuarios?id=${otherCreated.data.usuario.id}`,'PUT',otherEdit);assert.equal(otherUpdated.status,200);
 assert.equal((await admin.request(`/usuarios/estado?id=${otherCreated.data.usuario.id}`,'POST',{estado:false,revision:otherUpdated.data.revision})).status,200);
-for(const client of [admin,auxiliary,teacher])assert.equal((await client.request('/auth/logout','POST',{})).status,200);
+const oldTeacherCookie=teacher.cookie;
+assert.equal((await teacher.request('/auth/logout','POST',{})).status,200);
+assert.equal((await teacher.request('/auth/me')).status,401);
+const replay=await fetch(base+'/auth/me',{headers:{Cookie:oldTeacherCookie}});
+assert.equal(replay.status,401);
+for(const [client,role] of [[admin,'ADMINISTRADOR'],[auxiliary,'AUXILIAR']]){
+  const identity=await client.request('/auth/me');
+  assert.equal(identity.status,200);
+  assert.equal(identity.data.user.id,fixture.accounts[role].id);
+  assert.equal((await client.request('/auth/logout','POST',{})).status,200);
+}
+console.log('PASS: sesiones independientes, identidades simultáneas, CSRF aislado, logout sin interferencia y cookie anterior revocada.');
 console.log('PASS: API usuarios/docentes: 401/403, CSRF, alta 201, detalle, filtros, duplicados 409, edición persistida, revisión antigua, contraseña segura, revocación de sesiones tras contraseña/rol/desactivación, reactivación, protección de propia cuenta, estado vacío, cuenta auxiliar y logout. Solo base aislada.');

@@ -44,6 +44,7 @@ foreach (['usuarios'=>false,'docentes'=>true] as $resource=>$teachers) {
     $router->get('/api/'.$resource.'/detalle', function () use($teachers) { (new UserController())->read('detail',$teachers); });
     $router->post('/api/'.$resource, function () use($teachers) { (new UserController())->write('create',$teachers); });
     $router->put('/api/'.$resource, function () use($teachers) { (new UserController())->write('update',$teachers); });
+    $router->post('/api/'.$resource.'/eliminar', function () use($teachers) { (new UserController())->write('archive',$teachers); });
     $router->post('/api/'.$resource.'/estado', function () use($teachers) { (new UserController())->write('state',$teachers); });
 }
 $router->get('/api/estudiantes/catalogos', function () { (new StudentController())->read('catalog'); });
@@ -58,3 +59,5 @@ foreach (['administrador' => 'ADMINISTRADOR', 'auxiliar' => 'AUXILIAR', 'docente
         (new DashboardController())->show(RoleMiddleware::handle([$role]));
     });
 }
+
+$router->post('/api/estudiantes/eliminar', function () { (new StudentController())->write('archive'); });

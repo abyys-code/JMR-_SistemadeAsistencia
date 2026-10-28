@@ -7,5 +7,6 @@ export const studentService = {
   guardian: (type, number) => api.get(`/apoderados/buscar?${query({tipo_documento:type, numero_documento:number})}`),
   create: data => api.post('/estudiantes', data),
   update: (id, data) => api.put(`/estudiantes?${query({id})}`, data),
+  archive: (id, revision) => api.post(`/estudiantes/eliminar?${query({id})}`, {revision}),
   deactivate: (id, revision) => api.post(`/estudiantes/desactivar?${query({id})}`, {revision}),
 };

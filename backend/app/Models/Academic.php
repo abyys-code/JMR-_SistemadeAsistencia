@@ -18,14 +18,15 @@ class Academic extends BaseModel
     {
         $data=[];
         foreach(['niveles','grados','secciones','anios_escolares','cursos'] as $t) $data[$t]=$this->rows("SELECT * FROM $t ORDER BY id");
-        $data['docentes']=$this->rows("SELECT u.id,u.estado,CONCAT(p.nombres,' ',p.apellidos) AS nombre FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id WHERE UPPER(r.nombre)='DOCENTE' ORDER BY p.apellidos,p.nombres");
-        $data['tutorias']=$this->rows('SELECT id,usuario_id,seccion_id,anio_escolar_id FROM tutorias ORDER BY id');
+        $data['docentes']=$this->rows("SELECT u.id,u.estado,CONCAT(p.nombres,' ',p.apellidos) AS nombre FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id WHERE UPPER(r.nombre)='DOCENTE' AND u.estado<>2 ORDER BY p.apellidos,p.nombres");
+        $data['tutorias']=$this->rows('SELECT id,usuario_id,seccion_id,anio_escolar_id FROM tutorias WHERE EXISTS (SELECT 1 FROM usuarios u WHERE u.id=tutorias.usuario_id AND u.estado<>2) ORDER BY id');
         return $data;
     }
     public function listing(string $table,array $filters=[]): array
     {
         $this->table($table);
         $where=[];$params=[];
+        if($table==='asignaciones_docentes') $where[]='EXISTS (SELECT 1 FROM usuarios u WHERE u.id=asignaciones_docentes.usuario_id AND u.estado<>2)';
         $allowed=$table==='asignaciones_docentes' ? ['usuario_id','seccion_id','anio_escolar_id'] : ($table==='grados'||$table==='cursos' ? ['nivel_id'] : ($table==='secciones' ? ['grado_id'] : []));
         if($table==='calendario_escolar')$allowed=['anio_escolar_id'];
         if($table==='configuracion_horarios')$allowed=['anio_escolar_id','nivel_id'];
@@ -44,7 +45,7 @@ class Academic extends BaseModel
     public function detail(string $table,int $id): array
     {
         $this->table($table);$rows=$this->rows("SELECT * FROM $table WHERE id=?",[$id]);
-        if(!$rows) throw new HttpException('Registro no encontrado.',404);
+        if(!$rows || ($table==='asignaciones_docentes' && !$this->rows('SELECT id FROM usuarios WHERE id=? AND estado<>2',[$rows[0]['usuario_id']]))) throw new HttpException('Registro no encontrado.',404);
         $row=$rows[0];$row['revision']=$this->revision($row);return $row;
     }
     private function atomic(int $actor,callable $fn)
@@ -67,7 +68,7 @@ class Academic extends BaseModel
     private function lock(string $table,int $id,array $input): array
     {
         $rows=$this->rows("SELECT * FROM $table WHERE id=? FOR UPDATE",[$id]);
-        if(!$rows)throw new HttpException('Registro no encontrado.',404);
+        if(!$rows || ($table==='asignaciones_docentes' && !$this->rows('SELECT id FROM usuarios WHERE id=? AND estado<>2 FOR UPDATE',[$rows[0]['usuario_id']])))throw new HttpException('Registro no encontrado.',404);
         if(!hash_equals($this->revision($rows[0]),StudentInput::text($input,'revision',64)))throw new HttpException('El registro cambió. Actualiza el listado antes de editar.',409);
         return $rows[0];
     }

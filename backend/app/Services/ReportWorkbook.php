@@ -7,6 +7,7 @@ class ReportWorkbook
     private array $files=[];
     private array $sheets=[];
     private const LABELS=['PRESENTE'=>'Presente','TARDANZA'=>'Tardanza','FALTA'=>'Falta','JUSTIFICADO'=>'Justificado'];
+    private function displayDate(string $value): string { return (new \DateTimeImmutable($value))->format(strlen($value)>10 ? 'd/m/Y H:i:s' : 'd/m/Y'); }
     private function xml(string $text):string{return htmlspecialchars(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u','',$text),ENT_XML1|ENT_QUOTES,'UTF-8');}
     private function col(int $n):string{$s='';while($n>0){$n--;$s=chr(65+$n%26).$s;$n=intdiv($n,26);}return $s;}
     private function date(string $value):float{return (strtotime($value.' UTC')-strtotime('1899-12-30 UTC'))/86400;}
@@ -29,7 +30,7 @@ class ReportWorkbook
         $scope='Nivel: '.($f['nivel_id']?$first['nivel']:'Todos').' · Grado: '.($f['grado_id']?$first['grado']:'Todos').' · Sección: '.($f['seccion_id']?$first['seccion']:'Todas');
         $criteria='Estado: '.(self::LABELS[$f['estado']]??'Todos').' · Tipo: '.$f['tipo']."\n".$scope;
         if($f['estudiante_id'])$criteria.="\nEstudiante: ".$first['apellidos'].', '.$first['nombres'];
-        return [[$this->cell($title,1)],[$r['institucion']],['Año escolar: '.$r['anio']['anio'].' · Periodo: '.$f['fecha_inicio'].' al '.$f['fecha_fin']],['Generado: '.$r['generado_en'].' (America/Lima)'],[$this->cell($criteria,8)]];
+        return [[$this->cell($title,1)],[$r['institucion']],['Año escolar: '.$r['anio']['anio'].' · Periodo: '.$this->displayDate($f['fecha_inicio']).' al '.$this->displayDate($f['fecha_fin'])],['Generado: '.$this->displayDate($r['generado_en']).' (America/Lima)'],[$this->cell($criteria,8)]];
     }
     public function build(array $r):string
     {

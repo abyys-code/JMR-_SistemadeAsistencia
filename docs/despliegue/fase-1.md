@@ -122,3 +122,5 @@ No avanzar a otros módulos hasta completar estas pruebas. La siguiente fase deb
 Nuevos: backend/bootstrap.php; Core/Session.php y LoginLimiter.php; Models/User.php y Dashboard.php; Controllers/AuthController.php y DashboardController.php; Middleware/RoleMiddleware.php; backend/bin/check-database.php y create-test-user.php; backend/tests/http-security.mjs; frontend/src/pages/auth/LoginPage.js; frontend/src/utils/escapeHtml.js; este documento y capturas/login-escritorio.png, login-movil.png.
 
 Modificados: backend/public/index.php; routes/api.php; Core/Database.php y Router.php; Middleware/AuthMiddleware.php; config/database.php; composer.json y .env.example; frontend/src/main.js; services/api.js y authService.js; router/index.js y routes.js; components/layout/Layout.js, Header.js y Sidebar.js; pages/dashboard/DashboardPage.js; styles/main.css; vite.config.js y .env.example. frontend/dist se regeneró con la compilación y está excluido de control de versiones.
+
+sudo /opt/lampp/bin/php -S 127.0.0.1:8000 -t backend/public backend/public/index.php

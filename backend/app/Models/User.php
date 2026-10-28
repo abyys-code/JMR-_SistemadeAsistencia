@@ -40,7 +40,7 @@ class User extends BaseModel
     }
     public function listing(array $filters, bool $teachers = false): array
     {
-        $params=[]; $where=' WHERE 1=1';
+        $params=[]; $where=' WHERE u.estado<>2';
         if ($teachers) $where.=" AND UPPER(r.nombre)='DOCENTE'";
         if (!empty($filters['rol_id'])) { $where.=' AND r.id=?'; $params[]=StudentInput::id($filters['rol_id'],'rol'); }
         if (isset($filters['estado']) && $filters['estado']!=='') {
@@ -56,12 +56,12 @@ class User extends BaseModel
         $from=' FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id';
         $total=(int)$this->rows('SELECT COUNT(*) AS total'.$from.$where,$params)[0]['total'];
         $items=$this->rows('SELECT u.id,u.username,u.estado,r.nombre AS rol,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.correo,(SELECT COUNT(*) FROM asignaciones_docentes ad WHERE ad.usuario_id=u.id) AS asignaciones,(SELECT COUNT(*) FROM tutorias t WHERE t.usuario_id=u.id) AS tutorias'.$from.$where.' ORDER BY p.apellidos,p.nombres,u.id LIMIT 20 OFFSET '.(($page-1)*20),$params);
-        $totals=$this->rows("SELECT COUNT(*) AS total,COALESCE(SUM(u.estado=1),0) AS activos,COALESCE(SUM(UPPER(r.nombre)='DOCENTE'),0) AS docentes FROM usuarios u JOIN roles r ON r.id=u.rol_id")[0];
+        $totals=$this->rows("SELECT COUNT(*) AS total,COALESCE(SUM(u.estado=1),0) AS activos,COALESCE(SUM(UPPER(r.nombre)='DOCENTE'),0) AS docentes FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE u.estado<>2")[0];
         return ['items'=>$items,'total'=>$total,'page'=>$page,'page_size'=>20,'resumen'=>$totals];
     }
     public function detail(int $id, bool $teachers = false): array
     {
-        $rows=$this->rows('SELECT u.id,u.persona_id,u.rol_id,u.username,u.estado,r.nombre AS rol,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id WHERE u.id=?',[$id]);
+        $rows=$this->rows('SELECT u.id,u.persona_id,u.rol_id,u.username,u.estado,r.nombre AS rol,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id WHERE u.id=? AND u.estado<>2',[$id]);
         if (!$rows || ($teachers && strtoupper($rows[0]['rol'])!=='DOCENTE')) throw new HttpException('Cuenta no encontrada.',404);
         $data=['usuario'=>$rows[0],
             'asignaciones'=>$this->rows('SELECT ad.id,ae.anio,c.nombre AS curso,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM asignaciones_docentes ad JOIN cursos c ON c.id=ad.curso_id JOIN secciones s ON s.id=ad.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN anios_escolares ae ON ae.id=ad.anio_escolar_id WHERE ad.usuario_id=? ORDER BY ae.anio DESC,ad.id',[$id]),
@@ -76,6 +76,12 @@ class User extends BaseModel
     {
         $rows=$this->rows('SELECT p.id,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono,u.id AS usuario_id FROM personas p LEFT JOIN usuarios u ON u.persona_id=p.id WHERE p.numero_documento=?',[$document]);
         if (!$rows) return null;
+        $lock=$this->db->inTransaction() ? ' FOR UPDATE' : '';
+        foreach (["SELECT id FROM estudiantes WHERE persona_id=? AND estado='ELIMINADO'", 'SELECT id FROM usuarios WHERE persona_id=? AND estado=2'] as $sql) {
+            $archived=$this->db->prepare($sql.$lock);
+            $archived->execute([$rows[0]['id']]);
+            if ($archived->fetch()) throw new HttpException('Documento no disponible para operaciones habituales.',409);
+        }
         if (mb_strtolower(trim($rows[0]['tipo_documento']))!==mb_strtolower(trim($type))) throw new HttpException('Ese número ya existe con otro tipo de documento. Revisa la persona registrada.',409);
         return $rows[0];
     }
@@ -143,6 +149,7 @@ class User extends BaseModel
         return $this->atomic($actorId,function() use($data,$teachers) {
             $this->role($data['rol_id'],$teachers);
             $p=$data['persona'];
+            $this->person($p['tipo_documento'],$p['numero_documento']);
             $rows=$this->rows('SELECT * FROM personas WHERE numero_documento=? FOR UPDATE',[$p['numero_documento']]);
             if ($rows) {
                 $existing=$rows[0]; $conflicts=[];
@@ -188,4 +195,18 @@ class User extends BaseModel
             return $this->detail($id,$teachers);
         });
     }
+    public function archive(int $id, array $input, int $actorId, bool $teachers = false): array
+    {
+        $engine=$this->rows("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='estudiantes'");
+        if (!$engine || strtoupper($engine[0]['ENGINE'] ?? '')!=='INNODB') throw new HttpException('La eliminación requiere tablas InnoDB.',503);
+        $revision=StudentInput::text($input,'revision',64);
+        return $this->atomic($actorId,function () use ($id,$revision,$actorId,$teachers) {
+            $current=$this->lockAccount($id,$revision,$teachers);
+            $this->protectAdmin($current,strtoupper($current['usuario']['rol']),false,$actorId);
+            $this->execute('UPDATE usuarios SET estado=2 WHERE id=?',[$id]);
+            $this->execute("UPDATE estudiantes SET estado='ELIMINADO' WHERE persona_id=?",[$current['usuario']['persona_id']]);
+            return ['eliminado'=>true];
+        });
+    }
+
 }

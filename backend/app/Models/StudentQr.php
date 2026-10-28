@@ -25,7 +25,7 @@ class StudentQr extends BaseModel
     private function data(int $studentId):array
     {
         $students=$this->rows('SELECT e.id,e.estado,p.nombres,p.apellidos FROM estudiantes e JOIN personas p ON p.id=e.persona_id WHERE e.id=?',[$studentId]);
-        if(!$students)throw new HttpException('Estudiante no encontrado.',404);
+        if(!$students || $students[0]['estado']==='ELIMINADO')throw new HttpException('Estudiante no encontrado.',404);
         $rows=$this->rows('SELECT * FROM codigos_qr WHERE estudiante_id=? ORDER BY id DESC',[$studentId]);
         return [$students[0],$rows];
     }
@@ -46,7 +46,7 @@ class StudentQr extends BaseModel
             if(count($engines)!==4||array_filter($engines,fn($r)=>strtoupper($r['ENGINE']??'')!=='INNODB'))throw new HttpException('La gestión QR requiere tablas InnoDB.',503);
             $this->rows('SELECT id FROM roles ORDER BY id FOR UPDATE');$actor=$this->rows('SELECT u.estado,UPPER(r.nombre) AS rol FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE u.id=? FOR UPDATE',[$actorId]);
             if(!$actor||(int)$actor[0]['estado']!==1||$actor[0]['rol']!=='ADMINISTRADOR')throw new HttpException('Solo el administrador puede gestionar códigos QR.',403);
-            $students=$this->rows('SELECT id,estado FROM estudiantes WHERE id=? FOR UPDATE',[$studentId]);if(!$students)throw new HttpException('Estudiante no encontrado.',404);
+            $students=$this->rows('SELECT id,estado FROM estudiantes WHERE id=? FOR UPDATE',[$studentId]);if(!$students || $students[0]['estado']==='ELIMINADO')throw new HttpException('Estudiante no encontrado.',404);
             $rows=$this->rows('SELECT * FROM codigos_qr WHERE estudiante_id=? ORDER BY id DESC FOR UPDATE',[$studentId]);
             if(!hash_equals($this->version($rows),StudentInput::text($input,'revision',64)))throw new HttpException('El código cambió. Actualiza la ficha antes de continuar.',409);
             if($action!=='desactivar'&&$students[0]['estado']!=='ACTIVO')throw new HttpException('Solo se emiten códigos para estudiantes activos.',409);

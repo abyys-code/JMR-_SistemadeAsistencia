@@ -23,10 +23,11 @@ class StudentController extends BaseController
     }
     public function write(string $action): void
     {
-        RoleMiddleware::handle(['ADMINISTRADOR']);
+        $actor=RoleMiddleware::handle(['ADMINISTRADOR']);
         $input=$this->getJsonInput(); $model=new Student();
         if ($action==='create') Response::success($model->create($input),'Estudiante, apoderado y matrícula registrados.',201);
         $id=StudentInput::id($_GET['id'] ?? null,'estudiante');
+        if ($action==='archive') Response::success($model->archive($id,StudentInput::text($input,'revision',64),$actor['id']),'Estudiante eliminado de la gestión operativa.');
         if ($action==='update') Response::success($model->update($id,$input),'Datos y relación de apoderado actualizados.');
         Response::success($model->deactivate($id,StudentInput::text($input,'revision',64)),'Estudiante desactivado. Su historial se conserva.');
     }

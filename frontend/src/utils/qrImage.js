@@ -12,12 +12,17 @@ export async function createQrImage(data){
   ctx.font='600 34px Arial, sans-serif';ctx.fillStyle='#111111';ctx.textAlign='center';ctx.textBaseline='top';lines.forEach((text,i)=>ctx.fillText(text,width/2,60+qr.height+30+i*46));
   return canvas;
 }
-export async function downloadQrImage(canvas){
+export async function downloadQrImage(canvas, student){
   const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('No se pudo crear la imagen PNG.')),'image/png'));
-  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='SIGACE-QR-estudiante.png';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=qrFilename(student);document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 export function printQrImage(canvas){
   const frame=document.createElement('iframe');frame.title='Impresión del QR del estudiante';frame.style.cssText='position:fixed;width:0;height:0;border:0';
   frame.srcdoc=`<!doctype html><html lang="es"><head><title>QR del estudiante</title><style>@page{margin:15mm}body{margin:0;text-align:center}img{width:80mm;max-width:100%;height:auto;image-rendering:pixelated}</style></head><body><img alt="Código QR y nombre del estudiante" src="${canvas.toDataURL('image/png')}"></body></html>`;
   frame.onload=()=>{frame.contentWindow.addEventListener('afterprint',()=>frame.remove(),{once:true});frame.contentWindow.focus();frame.contentWindow.print();};document.body.append(frame);setTimeout(()=>frame.remove(),120000);
+}
+
+export function qrFilename(student) {
+  const name=`${student.nombres} ${student.apellidos}`.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').replace(/\s+/g,' ').replace(/[. ]+$/g,'').slice(0,150);
+  return `QR-estudiante-${name || 'Sin nombre'}.png`;
 }

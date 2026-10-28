@@ -8,5 +8,6 @@ export const userService = {
   detail: (id,teachers=false) => api.get(`${base(teachers)}/detalle?${query({id})}`),
   create: (body,teachers=false) => api.post(base(teachers),body),
   update: (id,body,teachers=false) => api.put(`${base(teachers)}?${query({id})}`,body),
+  archive: (id,revision,teachers=false) => api.post(`${base(teachers)}/eliminar?${query({id})}`,{revision}),
   state: (id,estado,revision,teachers=false) => api.post(`${base(teachers)}/estado?${query({id})}`,{estado,revision}),
 };

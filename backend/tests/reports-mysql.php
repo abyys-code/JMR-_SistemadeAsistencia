@@ -29,4 +29,7 @@ check($model->listing([...$range,'tipo'=>'mensual'])['items']===$r['items'],'Men
 check($model->listing($base)['revision']===$daily['revision'],'Versión estable sin cambios');
 $db->beginTransaction();try{$id=$daily['items'][0]['id'];$db->prepare('UPDATE asistencias SET estado=? WHERE id=?')->execute(['PUNTUAL',$id]);$changed=$model->listing($base);check($changed['revision']!==$daily['revision'],'Cambios de datos invalidan la exportación anterior');check(in_array('PRESENTE',array_column($changed['items'],'estado'),true),'Estado histórico normalizado sin escritura institucional');}finally{$db->rollBack();}
 $bytes=(new App\Services\ReportWorkbook())->build($r);check(substr($bytes,0,4)==="PK\x03\x04",'Exportación es paquete XLSX real');
-file_put_contents(__DIR__.'/../../.temp/report-tests/report.xlsx',$bytes);file_put_contents(__DIR__.'/../../.temp/report-tests/report.json',json_encode($r));
+$output=__DIR__.'/../../.temp/report-tests';
+if(!is_dir($output) && !mkdir($output,0700,true)) throw new RuntimeException('No se pudo crear la carpeta de reportes de prueba.');
+check(file_put_contents($output.'/report.xlsx',$bytes)===strlen($bytes),'XLSX guardado para inspección');
+check(file_put_contents($output.'/report.json',json_encode($r))!==false,'Datos del reporte guardados para inspección');

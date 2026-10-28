@@ -11,7 +11,7 @@ const OFFICE = ['ADMINISTRADOR', 'AUXILIAR'];
 export const routes = [
   { path: '#/dashboard', title: 'Resumen general', icon: 'layout-dashboard', roles: ALL, render: renderDashboardPage },
   { path: '#/mis-secciones', title: 'Mis secciones', icon: 'users', roles: ['DOCENTE'], render: () => renderDashboardPage(true) },
-  { path: '#/estudiantes', title: 'Estudiantes', icon: 'users', roles: OFFICE, render: renderEstudiantesPage },
+  { path: '#/estudiantes', title: 'Registro de estudiantes', icon: 'users', roles: OFFICE, render: renderEstudiantesPage },
   { path: '#/usuarios', title: 'Usuarios y docentes', icon: 'users', roles: ['ADMINISTRADOR'], render: renderUsuariosPage },
   { path: '#/estructura', title: 'Estructura escolar', icon: 'school', roles: ['ADMINISTRADOR'], render: renderEstructuraPage },
   { path: '#/calendario', title: 'Calendario escolar', icon: 'calendar', roles: ['ADMINISTRADOR'], render: renderCalendarioPage },

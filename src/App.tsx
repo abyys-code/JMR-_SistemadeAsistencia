@@ -1,3 +1,4 @@
+import institutionLogo from "../docs/img-logos/Captura de pantalla (241).png";
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -184,7 +185,7 @@ function fullName(student: Student) {
 }
 
 function formatDate(date: string) {
-  return new Intl.DateTimeFormat("es-PE", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(`${date}T12:00:00`));
+  return new Intl.DateTimeFormat("es-PE", { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(`${date}T12:00:00`));
 }
 
 function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
@@ -250,8 +251,10 @@ function Login({ onLogin }: { onLogin: (role: Role) => void }) {
     <main className="min-h-screen w-full flex items-center justify-center p-4 sm:p-6 bg-[#142B4A]">
       <div className="w-full max-w-md bg-white rounded-xl shadow-lg border border-slate-100 p-8 sm:p-10">
         <div className="mb-8 text-center">
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-800 tracking-tight">Iniciar sesión</h1>
-          <p className="text-sm text-slate-500 mt-2">Sistema de Control de Asistencia JMR</p>
+          <img src={institutionLogo} alt="Escudo de la I. E. Juan María Rejas" className="w-24 h-auto mx-auto mb-5 object-contain" />
+          <p className="text-sm font-semibold text-[#142B4A] mb-5">I.E. Juan María Rejas</p>
+          <h1 className="text-2xl font-bold text-[#142B4A] tracking-tight">Sistema de Gestión y Control de Asistencia</h1>
+          <p className="text-sm text-slate-500 mt-3">Ingresa tus credenciales para acceder al sistema</p>
         </div>
         <form className="space-y-5" onSubmit={submit} noValidate>
           <div>
@@ -280,7 +283,7 @@ function Login({ onLogin }: { onLogin: (role: Role) => void }) {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 pr-11 border border-slate-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#142B4A]/20 focus:border-[#142B4A] transition-colors"
+                className="w-full px-3.5 py-2.5 pr-24 border border-slate-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#142B4A]/20 focus:border-[#142B4A] transition-colors"
                 placeholder="Ingrese su contraseña"
               />
               <button
@@ -291,7 +294,7 @@ function Login({ onLogin }: { onLogin: (role: Role) => void }) {
                 onClick={() => setShow(!show)}
                 className="absolute right-0 top-0 bottom-0 px-3 flex items-center justify-center text-slate-400 hover:text-slate-600 focus:outline-none focus:text-slate-800 transition-colors"
               >
-                {show ? <EyeOff size={20} /> : <Eye size={20} />}
+                {show ? "Ocultar" : "Mostrar"}
               </button>
             </div>
           </div>
@@ -318,7 +321,7 @@ function Sidebar({ role, page, setPage, open, setOpen, logout }: { role: Role; p
     <>
       {open && <div className="nav-scrim" onClick={() => setOpen(false)} />}
       <aside className={`sidebar ${open ? "open" : ""}`}>
-        <div className="sidebar-brand"><div className="brand-mark"><GraduationCap size={23} /></div><div><b>SIGAE</b><span>I.E. Juan María Rejas</span></div><button className="close-nav" onClick={() => setOpen(false)}><X size={20} /></button></div>
+        <div className="sidebar-brand"><img src={institutionLogo} alt="Escudo institucional" className="w-12 h-12 object-contain rounded bg-white" /><div><b>42036</b><span>I. E. Juan María Rejas</span></div><button className="close-nav" onClick={() => setOpen(false)}><X size={20} /></button></div>
         <nav>
           <span className="nav-label">MENÚ PRINCIPAL</span>
           {navByRole[role].map((item) => (

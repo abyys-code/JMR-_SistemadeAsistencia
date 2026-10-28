@@ -16,7 +16,7 @@ class Dashboard extends BaseModel
             'matriculados' => null, 'estudiantes' => null, 'docentes' => null, 'niveles' => [],
             'asistencia' => null, 'secciones' => [], 'recientes' => []];
         if ($user['rol'] === 'ADMINISTRADOR') {
-            $result['estudiantes'] = (int)$this->rows('SELECT COUNT(*) AS total FROM estudiantes')[0]['total'];
+            $result['estudiantes'] = (int)$this->rows("SELECT COUNT(*) AS total FROM estudiantes WHERE estado<>'ELIMINADO'")[0]['total'];
             $result['docentes'] = (int)$this->rows("SELECT COUNT(*) AS total FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE UPPER(r.nombre)='DOCENTE' AND u.estado=1")[0]['total'];
         }
         if (!$year) return $result;

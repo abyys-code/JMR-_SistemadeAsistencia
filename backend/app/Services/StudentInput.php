@@ -33,12 +33,13 @@ class StudentInput
         }
         if (strtoupper($data['tipo_documento'])==='DNI' && !preg_match('/^[0-9]{8}$/', $data['numero_documento'])) throw new HttpException('El DNI debe tener ocho dígitos.');
         if ($data['correo'] !== null && !filter_var($data['correo'], FILTER_VALIDATE_EMAIL)) throw new HttpException('El correo electrónico no es válido.');
+        if ($data['telefono'] !== null && !preg_match('/^[0-9]{9}$/', $data['telefono'])) throw new HttpException('El teléfono móvil peruano debe tener exactamente nueve dígitos.');
         return $data;
     }
     public static function integral(array $input, bool $create): array
     {
         foreach (['estudiante','apoderado'] as $key) if (!isset($input[$key]) || !is_array($input[$key])) throw new HttpException("Faltan los datos de $key.");
-        $result = ['persona'=>self::person($input['estudiante']), 'codigo'=>self::text($input['estudiante'],'codigo_estudiante',20),
+        $result = ['persona'=>self::person($input['estudiante']), 'codigo'=>self::text($input['estudiante'],'numero_documento',20),
             'apoderado'=>self::person($input['apoderado'], true), 'parentesco'=>self::text($input['apoderado'],'parentesco',50)];
         if (($input['apoderado']['es_principal'] ?? null) !== true) throw new HttpException('Debes seleccionar un apoderado principal.');
         if (isset($input['estudiante']['estado']) && $input['estudiante']['estado'] !== 'ACTIVO') throw new HttpException('El estado inicial permitido es ACTIVO.');

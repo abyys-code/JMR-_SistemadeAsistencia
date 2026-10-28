@@ -55,8 +55,11 @@ try {
     $before=$counts();$model->create($input('TRES',$extra));$after=$counts();
     check($after['personas']===$before['personas']+1 && $after['apoderados']===$before['apoderados']+1,'Persona existente se convierte en apoderado sin duplicar ni actualizar');
     rejects(fn()=>$model->create($input('UNO')),409,'Documento de estudiante duplicado rechazado');
-    $duplicate=$input('CUATRO');$duplicate['estudiante']['codigo_estudiante']='COD-UNO';
-    rejects(fn()=>$model->create($duplicate),409,'Código duplicado rechazado');
+    $duplicate=$input('CUATRO');
+    $db->prepare('UPDATE estudiantes SET codigo_estudiante=? WHERE id=?')->execute([$duplicate['estudiante']['numero_documento'],$id]);
+    rejects(fn()=>$model->create($duplicate),409,'Código generado duplicado rechazado');
+    $db->prepare('UPDATE estudiantes SET codigo_estudiante=? WHERE id=?')->execute([$first['estudiante']['numero_documento'],$id]);
+    check($first['estudiante']['codigo_estudiante']===$first['estudiante']['numero_documento'],'Código generado en servidor a partir del documento');
     $mismatch=$input('CUATRO');$mismatch['matricula']['seccion_id']=$otherSection;
     rejects(fn()=>$model->create($mismatch),422,'Sección incompatible con grado/nivel rechazada');
     rejects(fn()=>$model->create($input('CUATRO',null,$closed)),422,'Año cerrado rechazado');

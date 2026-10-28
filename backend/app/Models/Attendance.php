@@ -81,6 +81,7 @@ class Attendance extends BaseModel
         $actor=$this->actor($actorId);$ctx=$this->context($filters);$this->checkSection($actor,$ctx);
         $params=[$ctx['jornada']['id']??0,$ctx['anio']['id'],$ctx['fecha']];
         $where=" WHERE m.anio_escolar_id=? AND ((m.estado='MATRICULADO' AND e.estado='ACTIVO' AND DATE(m.fecha_matricula)<=?) OR a.id IS NOT NULL)";
+        if($ctx['fecha']>=date('Y-m-d')) $where.=" AND e.estado<>'ELIMINADO'";
         if($actor['rol']==='DOCENTE'){$where.=' AND '.$this->scope('s.id','m.anio_escolar_id');array_push($params,$actorId,$actorId);}
         foreach(['nivel_id'=>'n.id','grado_id'=>'g.id','seccion_id'=>'s.id']as$key=>$column)if(!empty($filters[$key])){$where.=" AND $column=?";$params[]=StudentInput::id($filters[$key],$key);}
         $q=StudentInput::text($filters,'q',100,false);

@@ -22,6 +22,7 @@ class UserController extends BaseController
         $input=$this->getJsonInput(); $model=new User();
         if ($action==='create') Response::success($model->create($input,$actor['id'],$teachers),'Cuenta registrada.',201);
         $id=StudentInput::id($_GET['id']??null,'usuario');
+        if ($action==='archive') Response::success($model->archive($id,$input,$actor['id'],$teachers),'Cuenta eliminada de la gestión operativa.');
         $data=$action==='update' ? $model->update($id,$input,$actor['id'],$teachers) : $model->setState($id,$input,$actor['id'],$teachers);
         if ($id===$actor['id'] && !empty($input['password'])) {
             // Password replacement invalidates all sessions, including this one.
