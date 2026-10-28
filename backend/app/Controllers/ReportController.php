@@ -10,13 +10,14 @@ class ReportController extends BaseController
 {
     public function read(string $mode='list'):void
     {
-        RoleMiddleware::handle(['ADMINISTRADOR','AUXILIAR']);$model=new AttendanceReport();
+        $actor=RoleMiddleware::handle(['ADMINISTRADOR','AUXILIAR']);$model=new AttendanceReport();
         if($mode==='catalog')Response::success($model->catalog());
         if($mode==='students')Response::success($model->students($_GET));
-        $report=$model->listing($_GET);
-        if($mode==='excel'){
+        $report=$model->listing($_GET,$actor['rol']==='ADMINISTRADOR'?'general':'detallado');
+        if(in_array($mode,['excel','pdf'],true)){
             if(!is_string($_GET['revision']??null)||!hash_equals($report['revision'],$_GET['revision']))throw new HttpException('Los datos cambiaron. Vuelve a consultar antes de descargar el reporte.',409);
             if(!$report['items'])throw new HttpException('No hay registros para exportar.',422);
+            if($mode==='pdf'){$bytes=(new \App\Services\ReportPdf())->build($report);header('Content-Type: application/pdf');header('Content-Disposition: attachment; filename="asistencia-'.$report['filtros']['fecha_inicio'].'-'.$report['filtros']['fecha_fin'].'.pdf"');header('Content-Length: '.strlen($bytes));echo $bytes;exit;}
             $bytes=(new ReportWorkbook())->build($report);
             header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             header('Content-Disposition: attachment; filename="asistencia-'.$report['filtros']['fecha_inicio'].'-'.$report['filtros']['fecha_fin'].'.xlsx"');

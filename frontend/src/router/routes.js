@@ -10,13 +10,13 @@ const ALL = ['ADMINISTRADOR', 'AUXILIAR', 'DOCENTE'];
 const OFFICE = ['ADMINISTRADOR', 'AUXILIAR'];
 export const routes = [
   { path: '#/dashboard', title: 'Resumen general', icon: 'layout-dashboard', roles: ALL, render: renderDashboardPage },
-  { path: '#/mis-secciones', title: 'Mis secciones', icon: 'users', roles: ['DOCENTE'], render: () => renderDashboardPage(true) },
+  { path: '#/mis-secciones', title: 'Mi aula y asistencia', icon: 'users', roles: ['DOCENTE'], render: renderAsistenciasPage },
   { path: '#/estudiantes', title: 'Registro de estudiantes', icon: 'users', roles: OFFICE, render: renderEstudiantesPage },
   { path: '#/usuarios', title: 'Usuarios y docentes', icon: 'users', roles: ['ADMINISTRADOR'], render: renderUsuariosPage },
   { path: '#/estructura', title: 'Estructura escolar', icon: 'school', roles: ['ADMINISTRADOR'], render: renderEstructuraPage },
   { path: '#/calendario', title: 'Calendario escolar', icon: 'calendar', roles: ['ADMINISTRADOR'], render: renderCalendarioPage },
   { path: '#/asistencias', title: 'Asistencias', icon: 'clipboard-check', roles: ALL, render: renderAsistenciasPage },
-  { path: '#/control-qr', title: 'Control de ingreso QR', icon: 'qr-code', roles: OFFICE, render: renderControlQrPage, standalone: true },
+  { path: '#/control-qr', title: 'Control de ingreso QR', icon: 'qr-code', roles: ['AUXILIAR'], render: renderControlQrPage, standalone: true },
   { path: '#/reportes', title: 'Reportes', icon: 'file-spreadsheet', roles: OFFICE, render: renderReportesPage },
 ];
 export const DEFAULT_ROUTE = '#/dashboard';

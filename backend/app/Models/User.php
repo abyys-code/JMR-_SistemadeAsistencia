@@ -1,5 +1,6 @@
 <?php
 namespace App\Models;
+use App\Services\SchemaVersion;
 use App\Core\Database;
 use App\Core\HttpException;
 use App\Services\StudentInput;
@@ -65,7 +66,7 @@ class User extends BaseModel
         if (!$rows || ($teachers && strtoupper($rows[0]['rol'])!=='DOCENTE')) throw new HttpException('Cuenta no encontrada.',404);
         $data=['usuario'=>$rows[0],
             'asignaciones'=>$this->rows('SELECT ad.id,ae.anio,c.nombre AS curso,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM asignaciones_docentes ad JOIN cursos c ON c.id=ad.curso_id JOIN secciones s ON s.id=ad.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN anios_escolares ae ON ae.id=ad.anio_escolar_id WHERE ad.usuario_id=? ORDER BY ae.anio DESC,ad.id',[$id]),
-            'tutorias'=>$this->rows('SELECT t.id,ae.anio,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM tutorias t JOIN secciones s ON s.id=t.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN anios_escolares ae ON ae.id=t.anio_escolar_id WHERE t.usuario_id=? ORDER BY ae.anio DESC,t.id',[$id])];
+            'tutorias'=>$this->rows('SELECT t.id,t.anio_escolar_id,t.seccion_id,'.(SchemaVersion::current($this->db)?'t.finalizado_en':'NULL AS finalizado_en').',ae.anio,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM tutorias t JOIN secciones s ON s.id=t.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN anios_escolares ae ON ae.id=t.anio_escolar_id WHERE t.usuario_id=? ORDER BY ae.anio DESC,t.id',[$id])];
         $data['persona_compartida']=(bool)($this->rows('SELECT id FROM estudiantes WHERE persona_id=?',[$rows[0]['persona_id']]) || $this->rows('SELECT id FROM apoderados WHERE persona_id=?',[$rows[0]['persona_id']]));
         // Opaque revision changes on password replacement without returning the stored hash.
         $hash=$this->rows('SELECT password_hash FROM usuarios WHERE id=?',[$id])[0]['password_hash'];
@@ -90,11 +91,11 @@ class User extends BaseModel
         if (!isset($input['persona']) || !is_array($input['persona'])) throw new HttpException('Completa los datos personales.');
         if (array_key_exists('estado',$input)) throw new HttpException('Utiliza la operación de estado para activar o desactivar una cuenta.');
         if (isset($input['asignaciones']) || isset($input['tutorias'])) throw new HttpException('Las asignaciones y tutorías no se modifican con este formulario.');
-        $data=['persona'=>StudentInput::person($input['persona']),'username'=>StudentInput::text($input,'username',50),'rol_id'=>StudentInput::id($input['rol_id']??null,'rol')];
+        $data=['persona'=>StudentInput::person($input['persona']),'username'=>StudentInput::text($input,'username',50),'rol_id'=>StudentInput::id($input['rol_id']??null,'rol'),'tutoria'=>$input['tutoria']??null];
         $password=$input['password']??null;
         if ($create || ($password!==null && $password!=='')) {
             // PASSWORD_DEFAULT is bcrypt on supported PHP: reject silent truncation beyond 72 bytes.
-            if (!is_string($password) || trim($password)==='' || mb_strlen($password)<12 || strlen($password)>72 || strpos($password,"\0")!==false) throw new HttpException('La contraseña debe tener al menos 12 caracteres y un máximo de 72 bytes.');
+            if (!is_string($password) || trim($password)==='' || mb_strlen($password)<6 || strlen($password)>72 || strpos($password,"\0")!==false) throw new HttpException('La contraseña debe tener al menos 6 caracteres y un máximo de 72 bytes.');
             if (!is_string($input['password_confirmation']??null) || !hash_equals($password,$input['password_confirmation'])) throw new HttpException('La confirmación de contraseña no coincide.');
             $data['password']=$password;
         } else $data['password']=null;
@@ -165,7 +166,8 @@ class User extends BaseModel
                 $personaId=(int)$this->db->lastInsertId();
             }
             $this->execute('INSERT INTO usuarios (persona_id,rol_id,username,password_hash,estado) VALUES (?,?,?,?,1)',[$personaId,$data['rol_id'],$data['username'],password_hash($data['password'],PASSWORD_DEFAULT)]);
-            return $this->detail((int)$this->db->lastInsertId(),$teachers);
+            $userId=(int)$this->db->lastInsertId();$this->syncTutoria($userId,$data['tutoria']);
+            return $this->detail($userId,$teachers);
         });
     }
     public function update(int $id, array $input, int $actorId, bool $teachers = false): array
@@ -181,8 +183,30 @@ class User extends BaseModel
             $this->execute('UPDATE personas SET nombres=?,apellidos=?,tipo_documento=?,numero_documento=?,genero=?,correo=?,telefono=? WHERE id=?',array_merge(array_values($data['persona']),[$current['usuario']['persona_id']]));
             $this->execute('UPDATE usuarios SET username=?,rol_id=? WHERE id=?',[$data['username'],$data['rol_id'],$id]);
             if ($data['password']!==null) $this->execute('UPDATE usuarios SET password_hash=? WHERE id=?',[password_hash($data['password'],PASSWORD_DEFAULT),$id]);
+            $this->syncTutoria($id,$data['tutoria']);
             return $this->detail($id,$teachers);
         });
+    }
+    private function syncTutoria(int $userId,$input):void
+    {
+        if($input===null)return;
+        SchemaVersion::requireCurrent($this->db);
+        if(!is_array($input))throw new HttpException('Tutoría inválida.');
+        $year=StudentInput::id($input['anio_escolar_id']??null,'año escolar');
+        $years=$this->rows('SELECT estado,fecha_fin FROM anios_escolares WHERE id=? FOR UPDATE',[$year]);
+        if(!$years||(int)$years[0]['estado']!==1||$years[0]['fecha_fin']<date('Y-m-d'))throw new HttpException('Selecciona un año escolar abierto para la tutoría.');
+        $user=$this->byId($userId);if(strtoupper($user['rol'])!=='DOCENTE')throw new HttpException('Solo los docentes pueden tener tutoría.');
+        $section=empty($input['seccion_id'])?null:StudentInput::id($input['seccion_id'],'sección');
+        if($section){
+            $valid=$this->rows("SELECT s.id FROM secciones s JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN secciones_periodos sp ON sp.seccion_id=s.id WHERE s.id=? AND sp.anio_escolar_id=? AND sp.estado=1 AND LOWER(n.nombre)='primaria' FOR UPDATE",[$section,$year]);
+            if(!$valid)throw new HttpException('La tutoría requiere una sección de Primaria habilitada en ese año.');
+            $other=$this->rows('SELECT usuario_id FROM tutorias WHERE seccion_id=? AND anio_escolar_id=? AND finalizado_en IS NULL FOR UPDATE',[$section,$year]);
+            if($other&&(int)$other[0]['usuario_id']!==$userId)throw new HttpException('Esta sección ya tiene tutor. Retira su tutoría antes de reasignarla.',409);
+        }
+        $active=$this->rows("SELECT t.id,t.seccion_id FROM tutorias t JOIN secciones s ON s.id=t.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE t.usuario_id=? AND t.anio_escolar_id=? AND t.finalizado_en IS NULL AND LOWER(n.nombre)='primaria' FOR UPDATE",[$userId,$year]);
+        if(count($active)===1&&(int)$active[0]['seccion_id']===$section)return;
+        foreach($active as $row)$this->execute('UPDATE tutorias SET finalizado_en=NOW() WHERE id=?',[$row['id']]);
+        if($section)$this->execute('INSERT INTO tutorias (usuario_id,seccion_id,anio_escolar_id) VALUES (?,?,?)',[$userId,$section,$year]);
     }
     public function setState(int $id, array $input, int $actorId, bool $teachers = false): array
     {

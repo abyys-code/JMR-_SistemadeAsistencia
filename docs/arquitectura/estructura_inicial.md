@@ -1,4 +1,6 @@
-# Estructura del proyecto SIGAE
+# Estructura histórica del proyecto SIGAE
+
+> Referencia de la revisión del 16/10/2026. Los prototipos descritos aquí fueron retirados; para la versión actual consultar README.md y arquitectura.md.
 
 Sistema de Gestión de Asistencia Escolar — I.E. Juan María Rejas.
 

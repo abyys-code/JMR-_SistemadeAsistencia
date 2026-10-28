@@ -1,0 +1,91 @@
+<?php
+if(PHP_SAPI!=='cli')exit;
+require __DIR__.'/../bootstrap.php';
+use App\Models\{Academic,Student,User,Attendance,AttendanceReport};
+use App\Services\{StudentImport,ReportWorkbook,ReportPdf};
+use App\Core\HttpException;
+function check(bool $ok,string $label):void{if(!$ok)throw new RuntimeException($label);echo "PASS: $label\n";}
+function rejects(callable $fn,int $status,string $label):void{try{$fn();}catch(HttpException $e){check($e->status===$status,$label);return;}throw new RuntimeException($label);}
+function sql(PDO $db,string $file):void{$text=preg_replace('/--[^\r\n]*/','',file_get_contents($file));$text=preg_replace('/CREATE DATABASE.*?;|USE\s+\w+\s*;/is','',$text);foreach(explode(';',$text) as $s)if(trim($s)!=='')$db->exec($s);}
+function xlsx(array $rows):string{
+ $file=tempnam(sys_get_temp_dir(),'sigae_xlsx_');$z=new ZipArchive();$z->open($file,ZipArchive::OVERWRITE);$xml='<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>';
+ foreach($rows as $i=>$row){$xml.='<row r="'.($i+1).'">';foreach($row as $j=>$v)$xml.='<c r="'.chr(65+$j).($i+1).'" t="inlineStr"><is><t>'.htmlspecialchars($v,ENT_XML1,'UTF-8').'</t></is></c>';$xml.='</row>';}$xml.='</sheetData></worksheet>';
+ $z->addFromString('xl/worksheets/sheet1.xml',$xml);$z->addFromString('xl/workbook.xml','<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Alumnos" sheetId="1" r:id="rId1"/></sheets></workbook>');$z->addFromString('xl/_rels/workbook.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>');$z->close();return $file;
+}
+$source=App\Core\Database::getConnection();$config=require __DIR__.'/../config/database.php';
+$initial=[];foreach($source->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $t)$initial[$t]=(int)$source->query('SELECT COUNT(*) FROM `'.$t.'`')->fetchColumn();
+$name='sigae_test_updates_'.date('Ymd_His').'_'.bin2hex(random_bytes(3));if(!preg_match('/^sigae_test_updates_[a-z0-9_]+$/',$name))exit(1);
+$source->exec('CREATE DATABASE `'.$name.'` CHARACTER SET utf8mb4');
+$db=new PDO("mysql:host={$config['host']};port={$config['port']};dbname=$name;charset=utf8mb4",$config['username'],$config['password'],$config['options']);
+sql($db,__DIR__.'/../../database/sigae_db_actualizada.sql');check(count($db->query('SHOW TABLES')->fetchAll())===21,'SQL completo crea las 21 tablas desde cero');
+check((int)$db->query('SELECT COUNT(*) FROM grados')->fetchColumn()===11,'Catálogo fijo: seis grados de Primaria y cinco de Secundaria');
+$insert=function(string $q,array $p=[])use($db):int{$s=$db->prepare($q);$s->execute($p);return (int)$db->lastInsertId();};
+$accounts=[];foreach(['ADMINISTRADOR','AUXILIAR','DOCENTE'] as $role){$person=$insert('INSERT INTO personas(nombres,apellidos,tipo_documento,numero_documento) VALUES (?,\'Prueba\',\'PRUEBA\',?)',[$role,'USR-'.$role]);$password=bin2hex(random_bytes(16));$id=$insert('INSERT INTO usuarios(persona_id,rol_id,username,password_hash) SELECT ?,id,?,? FROM roles WHERE nombre=?',[$person,'updates_'.strtolower($role),password_hash($password,PASSWORD_DEFAULT),$role]);$accounts[$role]=['id'=>$id,'username'=>'updates_'.strtolower($role),'password'=>$password];}
+$admin=$accounts['ADMINISTRADOR']['id'];$aux=$accounts['AUXILIAR']['id'];$teacher=$accounts['DOCENTE']['id'];$academic=new Academic($db);$students=new Student($db);$users=new User($db);$attendance=new Attendance($db);$reports=new AttendanceReport($db);
+$today=date('Y-m-d');$year=$academic->save('anios_escolares',['anio'=>(int)date('Y'),'fecha_inicio'=>date('Y').'-01-01','fecha_fin'=>date('Y').'-12-31','estado'=>1],$admin);
+$primary=(int)$db->query("SELECT id FROM niveles WHERE nombre='Primaria'")->fetchColumn();$secondary=(int)$db->query("SELECT id FROM niveles WHERE nombre='Secundaria'")->fetchColumn();
+$grade=(int)$db->query('SELECT id FROM grados WHERE nivel_id='.$primary.' ORDER BY id LIMIT 1')->fetchColumn();$secGrade=(int)$db->query('SELECT id FROM grados WHERE nivel_id='.$secondary.' ORDER BY id LIMIT 1')->fetchColumn();
+$section=$academic->save('secciones',['grado_id'=>$grade,'nombre'=>'A','anio_escolar_id'=>$year['id']],$admin);$other=$academic->save('secciones',['grado_id'=>$grade,'nombre'=>'B','anio_escolar_id'=>$year['id']],$admin);$sec=$academic->save('secciones',['grado_id'=>$secGrade,'nombre'=>'A','anio_escolar_id'=>$year['id']],$admin);
+check(count($students->catalog()['secciones_periodos'])===3,'Secciones vinculadas solo al periodo configurado');
+rejects(fn()=>$academic->save('niveles',['nombre'=>'Otro'],$admin),403,'Catálogos fijos protegidos en el modelo');
+$teacherData=$users->detail($teacher);$userBody=['persona'=>array_intersect_key($teacherData['usuario'],array_flip(['nombres','apellidos','tipo_documento','numero_documento','genero','correo','telefono'])),'username'=>$teacherData['usuario']['username'],'rol_id'=>$teacherData['usuario']['rol_id'],'revision'=>$teacherData['revision'],'tutoria'=>['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id']]];
+$teacherData=$users->update($teacher,$userBody,$admin);check(count($teacherData['tutorias'])===1,'Tutoría de Primaria asignada desde gestión de usuarios');
+$enroll=['anio_escolar_id'=>$year['id'],'nivel_id'=>$primary,'grado_id'=>$grade,'seccion_id'=>$section['id']];
+$student=['nombres'=>'Juana','apellidos'=>'Alumno Ficticio','tipo_documento'=>'DNI','numero_documento'=>'80000010','genero'=>'Femenino','tiene_discapacidad'=>1,'tipo_discapacidad'=>'Auditiva'];
+$first=$students->create(['estudiante'=>$student,'matricula'=>$enroll]);check($first['estudiante']['codigo_estudiante']==='80000010'&&$first['apoderados']===[],'Registro sin apoderado y código interno igual al DNI');
+check($students->listing(['discapacidad'=>'1'])['total']===1,'Filtro de discapacidad');
+$edit=$students->update($first['estudiante']['id'],['estudiante'=>array_replace($student,['nombres'=>'Juana Editada']),'revision'=>$first['revision']]);check($edit['estudiante']['tiene_discapacidad']==1&&$edit['estudiante']['nombres']==='Juana Editada','Edición conserva discapacidad e historial académico');
+$guardian=['nombres'=>'Apoderada','apellidos'=>'Ficticia','numero_documento'=>'80000999','telefono'=>'900000000'];
+$second=$students->create(['estudiante'=>array_replace($student,['numero_documento'=>'80000011','tiene_discapacidad'=>null,'tipo_discapacidad'=>null]),'apoderado'=>$guardian,'matricula'=>$enroll]);check(count($second['apoderados'])===1,'Apoderado básico: nombres, apellidos, DNI y teléfono');
+rejects(fn()=>$students->create(['estudiante'=>$student,'matricula'=>$enroll]),409,'DNI duplicado rechazado');
+$oldSection=$section['id'];$userBody['revision']=$teacherData['revision'];$userBody['tutoria']['seccion_id']=$other['id'];$teacherData=$users->update($teacher,$userBody,$admin);check(count($teacherData['tutorias'])===2&&count(array_filter($teacherData['tutorias'],fn($t)=>$t['finalizado_en']!==null))===1,'Reasignar tutor conserva la asignación anterior finalizada');
+$userBody['revision']=$teacherData['revision'];$userBody['tutoria']['seccion_id']=$sec['id'];rejects(fn()=>$users->update($teacher,$userBody,$admin),422,'Formulario de tutor no admite Secundaria');
+$userBody['tutoria']['seccion_id']=$oldSection;$teacherData=$users->update($teacher,$userBody,$admin);
+$day=$academic->save('calendario_escolar',['anio_escolar_id'=>$year['id'],'fecha'=>$today,'modalidad'=>'PRESENCIAL'],$admin);
+$list=$attendance->listing(['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today],$teacher);check(count($list['items'])===2&&$list['permisos']['marcar'],'Docente registra sus estudiantes asignados');
+rejects(fn()=>$attendance->listing(['anio_escolar_id'=>$year['id'],'seccion_id'=>$other['id'],'fecha'=>$today],$teacher),403,'Docente no consulta secciones ajenas');
+$body=['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today,'registros'=>[['matricula_id'=>$first['matriculas'][0]['id'],'estado'=>'FALTA','revision'=>null]]];$attendance->save($body,$aux);
+$record=array_values(array_filter($attendance->listing(['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today],$aux)['items'],fn($r)=>(int)$r['matricula_id']===(int)$first['matriculas'][0]['id']))[0];$body['registros'][0]=['matricula_id'=>$record['matricula_id'],'estado'=>'JUSTIFICADO','revision'=>$record['revision'],'motivo'=>'Motivo ficticio'];$attendance->save($body,$aux);
+check((int)$db->query('SELECT COUNT(*) FROM asistencias')->fetchColumn()===1&&$db->query('SELECT estado_anterior FROM asistencias')->fetchColumn()==='FALTA','Falta justificada conserva el estado inicial sin duplicar asistencia');
+$secStudent=$students->create(['estudiante'=>array_replace($student,['numero_documento'=>'80000012','tiene_discapacidad'=>null,'tipo_discapacidad'=>null]),'matricula'=>['anio_escolar_id'=>$year['id'],'nivel_id'=>$secondary,'grado_id'=>$secGrade,'seccion_id'=>$sec['id']]]);
+$academic->save('configuracion_horarios',['anio_escolar_id'=>$year['id'],'nivel_id'=>$secondary,'fecha_inicio'=>$today,'fecha_fin'=>$today,'hora_entrada'=>'00:00','hora_limite_tolerancia'=>'00:30','hora_cierre_asistencia'=>'23:59:59'],$admin);
+$attendance->save(['anio_escolar_id'=>$year['id'],'seccion_id'=>$sec['id'],'fecha'=>$today,'registros'=>[['matricula_id'=>$secStudent['matriculas'][0]['id'],'estado'=>'TARDANZA','hora_ingreso'=>'00:31','revision'=>null]]],$aux);
+check((int)$db->query('SELECT COUNT(*) FROM asistencias')->fetchColumn()===2,'Auxiliar registra Primaria y Secundaria respetando horario');
+$filter=['anio_escolar_id'=>$year['id'],'fecha_inicio'=>$today,'fecha_fin'=>$today];$general=$reports->listing($filter);$detail=$reports->listing($filter,'detallado');
+check($general['resumen']['registros']===2&&$general['resumen']['estados']['JUSTIFICADO']===1&&$general['resumen']['estados']['FALTA']===0,'Consolidado cuenta el estado actualizado una sola vez');
+check(count($detail['matrices'])===2&&count($detail['padron'])===3,'Detalle incluye padrón con alumnos sin registro y sus aulas');
+foreach([$general,$detail] as $report){$pdf=(new ReportPdf())->build($report);check(str_starts_with($pdf,'%PDF-1.4')&&str_contains($pdf,'startxref'),'Exportación PDF válida: '.$report['vista']);$bytes=(new ReportWorkbook())->build($report);$tmp=tempnam(sys_get_temp_dir(),'sigae_export_');file_put_contents($tmp,$bytes);$zip=new ZipArchive();check($zip->open($tmp)===true&&$zip->locateName('xl/workbook.xml')!==false,'Excel contiene estructura XLSX: '.$report['vista']);$zip->close();unlink($tmp);}
+check($reports->listing($filter+['q'=>'80000012'])['resumen']['registros']===1,'Búsqueda por DNI se aplica al reporte');
+$importer=new StudentImport();$file=xlsx([['DNI','Apellidos y nombres','Sexo','Código de Estudiante'],['80000020','Quispe, Pedro','M','80000020'],['80000020','Quispe, Pedro','M','80000020'],['80000021','Vargas, Rosa','F','99999999'],['80000022','','F','80000022']]);
+try{$import=$importer->run($file,$students);check($import['importados']===1&&count($import['errores'])===3,'Excel importa sin apoderado y comunica duplicados, códigos discrepantes y datos incompletos');$unknown=$students->listing(['q'=>'80000020'])['items'][0];check($unknown['tiene_discapacidad']===null,'Importación conserva discapacidad no especificada');}finally{unlink($file);}
+$file=xlsx([['PRIMERO DE PRIMARIA DATOS'],['N°','dni','apellidos','nombres','fecha_nacimiento','sexo'],['1','80000030','Prueba','Mujer','','M'],['2','80000031','Prueba','Hombre','','H'],['PRIMERO DE PRIMARIA B'],['N°','dni','apellidos','nombres','fecha_nacimiento','sexo'],['1','80000032','Prueba','Otro','','H']]);
+try{$import=$importer->run($file,$students);check($import['importados']===3,'Excel Primaria admite columnas separadas y encabezados repetidos');check($students->detail($students->listing(['q'=>'80000030'])['items'][0]['id'])['estudiante']['genero']==='Femenino','H/M de Primaria se distingue de M/F de Secundaria');}finally{unlink($file);}
+$students->deactivate($first['estudiante']['id'],$students->detail($first['estudiante']['id'])['revision']);check($students->listing(['q'=>'80000010'])['total']===0,'Padrón habitual oculta estudiantes inactivos');
+rejects(fn()=>$academic->save('secciones',['grado_id'=>$grade,'nombre'=>'A','anio_escolar_id'=>$year['id'],'estado'=>0],$admin,$section['id']),409,'No retirar un aula con matrículas del periodo');
+$qrKey=bin2hex(random_bytes(32));putenv('QR_TOKEN_KEY='.$qrKey);$qr=new App\Models\StudentQr($db);$initialQr=$qr->detail($second['estudiante']['id']);$issued=$qr->manage($second['estudiante']['id'],'generar',['revision'=>$initialQr['revision']],$admin);$refreshed=$qr->detail($second['estudiante']['id']);
+check($issued['token']===$refreshed['token']&&$issued['qr']['id']===$refreshed['qr']['id'],'Actualizar PNG recupera el QR existente sin cambiar su contenido ni validez');
+rejects(fn()=>$qr->manage($second['estudiante']['id'],'regenerar',['revision'=>$refreshed['revision']],$admin),422,'Regeneración retirada de las operaciones permitidas');
+$httpImport=xlsx([['DNI','Apellidos y nombres','Sexo','Código de Estudiante'],['82000090','Archivo, Ficticio HTTP','M','82000090']]);copy($httpImport,__DIR__.'/../../.temp/system-import.xlsx');unlink($httpImport);
+$future=(int)date('Y')+1;$futureYear=$academic->save('anios_escolares',['anio'=>$future,'fecha_inicio'=>"$future-01-01",'fecha_fin'=>"$future-12-31",'estado'=>1],$admin);
+check((int)$db->query('SELECT COUNT(*) FROM grados')->fetchColumn()===11,'Nuevo año reutiliza once grados sin duplicarlos');
+$catalog=$academic->catalog();$configuration=array_map(fn($g)=>['id'=>$g['id'],'A'=>false,'B'=>false],$catalog['grados']);
+$configuration[0]['B']=true;$configBody=['anio_escolar_id'=>$futureYear['id'],'revision'=>$catalog['revision_secciones'][$futureYear['id']],'grados'=>$configuration];
+check($academic->configureSections($configBody,$admin)['actualizadas']===1,'Configuración masiva admite solo B y grados sin secciones');
+rejects(fn()=>$academic->configureSections($configBody,$admin),409,'Configuración simultánea obsoleta rechazada');
+$configBody['revision']=$academic->catalog()['revision_secciones'][$futureYear['id']];check($academic->configureSections($configBody,$admin)['actualizadas']===0,'Guardar repetidamente es idempotente');
+check((int)$db->query('SELECT COUNT(*) FROM matriculas WHERE anio_escolar_id='.$futureYear['id'])->fetchColumn()===0&&(int)$db->query('SELECT COUNT(*) FROM tutorias WHERE anio_escolar_id='.$futureYear['id'])->fetchColumn()===0,'Nuevo periodo no copia estudiantes ni tutorías');
+check((int)$db->query('SELECT COUNT(*) FROM secciones_periodos WHERE anio_escolar_id='.$year['id'].' AND estado=1')->fetchColumn()===3,'La configuración del año anterior permanece intacta');
+rejects(fn()=>$academic->save('secciones',['grado_id'=>$grade,'nombre'=>'C','anio_escolar_id'=>$futureYear['id']],$admin),422,'Secciones fuera de A/B rechazadas');
+$currentBody=['anio_escolar_id'=>$year['id'],'revision'=>$academic->catalog()['revision_secciones'][$year['id']],'grados'=>array_map(fn($g)=>['id'=>$g['id'],'A'=>false,'B'=>false],$catalog['grados'])];
+rejects(fn()=>$academic->configureSections($currentBody,$admin),409,'Deshabilitación con historial bloqueada sin cambios parciales');
+$teacherNow=$users->detail($teacher);$passwordBody=['persona'=>array_intersect_key($teacherNow['usuario'],array_flip(['nombres','apellidos','tipo_documento','numero_documento','genero','correo','telefono'])),'username'=>$teacherNow['usuario']['username'],'rol_id'=>$teacherNow['usuario']['rol_id'],'revision'=>$teacherNow['revision'],'password'=>'abc12','password_confirmation'=>'abc12'];
+rejects(fn()=>$users->update($teacher,$passwordBody,$admin),422,'Contraseña de cinco caracteres rechazada');
+$passwordBody['password']=$passwordBody['password_confirmation']=str_repeat('á',37);rejects(fn()=>$users->update($teacher,$passwordBody,$admin),422,'Contraseña de más de 72 bytes rechazada');
+$passwordBody['password']=$passwordBody['password_confirmation']='Abc123';$users->update($teacher,$passwordBody,$admin);$accounts['DOCENTE']['password']='Abc123';
+$hash=$db->query('SELECT password_hash FROM usuarios WHERE id='.$teacher)->fetchColumn();check(password_verify('Abc123',$hash),'Contraseña de seis caracteres aceptada y almacenada como hash');
+rejects(fn()=>$attendance->qrStatus($admin),403,'Modelo rechaza control QR del administrador');
+$fixture=['database'=>$name,'qr_key'=>$qrKey,'accounts'=>$accounts,'year'=>$year['id'],'primary'=>$primary,'grade'=>$grade,'section'=>$section['id'],'student'=>$second['estudiante']['id']];
+if(!is_dir(__DIR__.'/../../.temp'))mkdir(__DIR__.'/../../.temp');file_put_contents(__DIR__.'/../../.temp/system-updates.json',json_encode($fixture));
+foreach($initial as $t=>$count)check((int)$source->query('SELECT COUNT(*) FROM `'.$t.'`')->fetchColumn()===$count,'Base institucional intacta: '.$t);
+echo "Base independiente creada; fixture temporal excluido de Git.\n";
+

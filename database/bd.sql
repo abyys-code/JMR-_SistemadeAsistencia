@@ -1,3 +1,6 @@
+-- ESQUEMA LEGADO: referencia histórica de instalaciones previas.
+-- Para una instalación nueva de la versión actual usar sigae_db_actualizada.sql sobre una base vacía.
+-- Para actualizar datos existentes seguir migrations/20261027_simplificacion.sql.
 
 CREATE DATABASE IF NOT EXISTS sigae_db
 CHARACTER SET utf8mb4;

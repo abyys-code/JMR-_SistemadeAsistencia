@@ -1,6 +1,7 @@
 import { api } from './api.js';
 const query = values => new URLSearchParams(Object.entries(values).filter(([,value]) => value !== '' && value != null)).toString();
 export const studentService = {
+  import: body => api.request('/estudiantes/importar',{method:'POST',body}),
   catalog: () => api.get('/estudiantes/catalogos'),
   list: filters => api.get(`/estudiantes?${query(filters)}`),
   detail: id => api.get(`/estudiantes/detalle?${query({id})}`),

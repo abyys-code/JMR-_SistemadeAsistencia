@@ -4,4 +4,6 @@ export const qrService={
   manage:(id,action,revision,motivo)=>api.post(`/estudiantes/qr/${action}?id=${encodeURIComponent(id)}`,{revision,motivo}),
   status:()=>api.get('/control-qr'),
   scan:token=>api.post('/control-qr',{token}),
+  search:q=>api.get('/control-qr?'+new URLSearchParams({q})),
+  manual:id=>api.post('/control-qr',{estudiante_id:id}),
 };

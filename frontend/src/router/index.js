@@ -31,7 +31,7 @@ export class HashRouter {
     const requested=routes.find(r=>r.path===location.hash);
     if(requested?.standalone && requested.roles.includes(user.rol)){
       this.layoutUser=null;const version=++this.version;document.title=`${requested.title} - SIGACE`;this.root.textContent='Consultando control de ingreso…';
-      try{const page=await requested.render();if(version===this.version){this.root.replaceChildren(page);this.dispose=()=>page.dispose?.();}else page.dispose?.();}
+      try{const page=await requested.render();if(version===this.version){this.root.replaceChildren(page);this.dispose=()=>page.dispose?.();page.mount?.();}else page.dispose?.();}
       catch(error){if(version===this.version)this.message(this.root,'No se pudo abrir el control de ingreso',error.message);}return;
     }
     if (this.layoutUser !== `${user.id}:${user.rol}`) {

@@ -33,13 +33,13 @@ class StudentQr extends BaseModel
     public function detail(int $studentId):array
     {
         [$student,$rows]=$this->data($studentId);$active=array_values(array_filter($rows,fn($r)=>(int)$r['activo']===1));$current=count($active)===1?$active[0]:null;$token=null;$notice=null;
-        if(count($active)>1)$notice='Hay varios códigos activos. Un administrador debe regenerar explícitamente el QR para regularizarlos.';
-        if($current){$candidate=$this->token($current);if(hash_equals($current['codigo_hash'],hash('sha256',$candidate)))$token=$candidate;else $notice='El código existente no es recuperable con esta configuración. Regenera explícitamente el QR si necesitas una nueva impresión.';}
+        if(count($active)>1)$notice='Hay varios códigos activos. Solicita al administrador que revise los códigos activos.';
+        if($current){$candidate=$this->token($current);if(hash_equals($current['codigo_hash'],hash('sha256',$candidate)))$token=$candidate;else $notice='El código existente no es recuperable con esta configuración. Solicita al administrador que compruebe la clave de recuperación existente.';}
         return ['estudiante'=>$student,'qr'=>$current?['id'=>(int)$current['id'],'generado_en'=>$current['generado_en']]:null,'token'=>$token,'revision'=>$this->version($rows),'aviso'=>$notice,'tiene_historial'=>(bool)$rows,'exportable'=>$token!==null&&$student['estado']==='ACTIVO'];
     }
     public function manage(int $studentId,string $action,array $input,int $actorId):array
     {
-        if(!in_array($action,['generar','regenerar','desactivar'],true))throw new HttpException('Operación QR no válida.');
+        if(!in_array($action,['generar','desactivar'],true))throw new HttpException('Operación QR no válida.');
         $this->db->beginTransaction();
         try{
             $engines=$this->rows("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('roles','usuarios','estudiantes','codigos_qr')");
@@ -51,7 +51,7 @@ class StudentQr extends BaseModel
             if(!hash_equals($this->version($rows),StudentInput::text($input,'revision',64)))throw new HttpException('El código cambió. Actualiza la ficha antes de continuar.',409);
             if($action!=='desactivar'&&$students[0]['estado']!=='ACTIVO')throw new HttpException('Solo se emiten códigos para estudiantes activos.',409);
             $active=array_values(array_filter($rows,fn($r)=>(int)$r['activo']===1));
-            if($action==='generar'&&$rows)throw new HttpException('El estudiante ya tiene historial QR. Usa regenerar explícitamente para emitir otro código.',409);
+            if($action==='generar'&&$rows)throw new HttpException('El estudiante ya tiene historial QR. Actualiza la imagen existente; no se emite otro identificador.',409);
             if($action!=='generar')StudentInput::text($input,'motivo',500);
             if($action==='desactivar'&&!$active)throw new HttpException('No hay un código activo para desactivar.',409);
             if($action!=='desactivar')$this->token(['id'=>0,'estudiante_id'=>$studentId]); // Verifica la configuración antes de modificar filas.

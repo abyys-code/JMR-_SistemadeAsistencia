@@ -14,17 +14,20 @@ export function zipFiles(files){
 }
 export function buildQrDocument(students){
   if(!students.length)throw new Error('No hay códigos QR disponibles para descargar.');
-  const files=[],relations=[];let body='';
-  for(let start=0;start<students.length;start+=12){
-    if(start)body+='<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+  const files=[],relations=[];let body='',serial=0;
+  const ordered=[...students].sort((a,b)=>String(a.nivel).localeCompare(String(b.nivel),'es')||String(a.grado).localeCompare(String(b.grado),'es',{numeric:true})||String(a.seccion).localeCompare(String(b.seccion),'es')||a.name.localeCompare(b.name,'es'));
+  const pages=[];for(const item of ordered){const key=[item.anio,item.nivel,item.grado,item.seccion].join(' · ');let page=pages.at(-1);if(!page||page.key!==key||page.items.length===12){page={key,items:[]};pages.push(page);}page.items.push(item);}
+  for(const [pageIndex,page] of pages.entries()){
+    if(pageIndex)body+='<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    body+=`<w:p><w:pPr><w:jc w:val="center"/><w:keepNext/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>${xml(page.key)}</w:t></w:r></w:p>`;
     body+='<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="22"/></w:rPr><w:t>I. E. Juan María Rejas · 42036</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="10500" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders><w:insideH w:val="dashed" w:sz="4" w:color="CBD5E1"/><w:insideV w:val="dashed" w:sz="4" w:color="CBD5E1"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="3500"/><w:gridCol w:w="3500"/><w:gridCol w:w="3500"/></w:tblGrid>';
-    const group=students.slice(start,start+12);
-    for(let row=0;row<group.length;row+=3){body+='<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="3400" w:hRule="atLeast"/></w:trPr>';
+    const group=page.items;
+    for(let row=0;row<group.length;row+=3){body+='<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="3100" w:hRule="atLeast"/></w:trPr>';
       for(let col=0;col<3;col++){
-        const item=group[row+col],index=start+row+col+1;
+        const item=group[row+col],index=++serial;
         body+='<w:tc><w:tcPr><w:tcW w:w="3500" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>';
         if(item){files.push([`word/media/qr${index}.png`,item.png]);relations.push(`<Relationship Id="qr${index}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/qr${index}.png"/>`);
-          body+=`<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="60"/></w:pPr><w:r><w:drawing><wp:inline><wp:extent cx="1440000" cy="1440000"/><wp:docPr id="${index}" name="QR ${index}" descr="${xml(item.name)}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${index}" name="QR ${index}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="qr${index}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1440000" cy="1440000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="120"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>${xml(item.name)}</w:t></w:r></w:p>`;
+          body+=`<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="60"/></w:pPr><w:r><w:drawing><wp:inline><wp:extent cx="1440000" cy="1440000"/><wp:docPr id="${index}" name="QR ${index}" descr="${xml(item.name)}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${index}" name="QR ${index}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="qr${index}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1440000" cy="1440000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="120"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>${xml(item.name)}</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t>${xml(page.key)}</w:t></w:r></w:p>`;
         }else body+='<w:p/>';
         body+='</w:tc>';
       }body+='</w:tr>';

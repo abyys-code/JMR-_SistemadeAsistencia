@@ -1,5 +1,6 @@
 <?php
 namespace App\Models;
+use App\Services\SchemaVersion;
 use App\Core\Database;
 use App\Core\HttpException;
 use App\Services\StudentInput;
@@ -17,9 +18,11 @@ class Academic extends BaseModel
     public function catalog(): array
     {
         $data=[];
-        foreach(['niveles','grados','secciones','anios_escolares','cursos'] as $t) $data[$t]=$this->rows("SELECT * FROM $t ORDER BY id");
+        foreach(['niveles','grados','secciones','anios_escolares'] as $t) $data[$t]=$this->rows("SELECT * FROM $t ORDER BY id");
         $data['docentes']=$this->rows("SELECT u.id,u.estado,CONCAT(p.nombres,' ',p.apellidos) AS nombre FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id WHERE UPPER(r.nombre)='DOCENTE' AND u.estado<>2 ORDER BY p.apellidos,p.nombres");
-        $data['tutorias']=$this->rows('SELECT id,usuario_id,seccion_id,anio_escolar_id FROM tutorias WHERE EXISTS (SELECT 1 FROM usuarios u WHERE u.id=tutorias.usuario_id AND u.estado<>2) ORDER BY id');
+        $data['estructura_actualizada']=SchemaVersion::current($this->db);$data['secciones_periodos']=$this->rows('SELECT seccion_id,anio_escolar_id,estado FROM '.SchemaVersion::periods($this->db).' sp');
+        $data['tutorias']=$this->rows('SELECT id,usuario_id,seccion_id,anio_escolar_id,'.(SchemaVersion::current($this->db)?'finalizado_en':'NULL AS finalizado_en').' FROM tutorias WHERE EXISTS (SELECT 1 FROM usuarios u WHERE u.id=tutorias.usuario_id AND u.estado<>2) ORDER BY id');
+        $data['revision_secciones']=[];foreach($data['anios_escolares'] as $year)$data['revision_secciones'][$year['id']]=$this->sectionRevision((int)$year['id']);
         return $data;
     }
     public function listing(string $table,array $filters=[]): array
@@ -140,6 +143,8 @@ class Academic extends BaseModel
     public function save(string $table,array $in,int $actor,?int $id=null): array
     {
         $this->table($table);
+        if(in_array($table,['niveles','grados','cursos','asignaciones_docentes'],true))throw new HttpException('Este catálogo no admite modificaciones desde el sistema.',403);
+        if($table==='secciones')return $this->saveSectionPeriod($in,$actor,$id);
         return $this->atomic($actor,function()use($table,$in,$id){
             $old=$id ? $this->lock($table,$id,$in) : null;$data=$this->input($table,$in);
             if($table==='configuracion_horarios') {
@@ -167,7 +172,101 @@ class Academic extends BaseModel
             }
             if($id) {$sets=implode(',',array_map(fn($k)=>"$k=?",array_keys($data)));$this->run("UPDATE $table SET $sets WHERE id=?",[...array_values($data),$id]);}
             else {$keys=implode(',',array_keys($data));$marks=implode(',',array_fill(0,count($data),'?'));$this->run("INSERT INTO $table ($keys) VALUES ($marks)",array_values($data));$id=(int)$this->db->lastInsertId();}
+            if($table==='anios_escolares')$this->ensureGrades();
             return $this->detail($table,$id);
+        });
+    }
+    public function generateCalendar(array $in,int $actor): array
+    {
+        return $this->atomic($actor,function()use($in){
+            $yearId=StudentInput::id($in['anio_escolar_id']??null,'año escolar');
+            $year=$this->year($yearId);
+            $start=self::date($in['fecha_inicio']??$year['fecha_inicio']);
+            $end=self::date($in['fecha_fin']??$year['fecha_fin']);
+            if($start>$end || $start<$year['fecha_inicio'] || $end>$year['fecha_fin'])throw new HttpException('Selecciona un rango ordenado y dentro del periodo escolar.');
+            $first=new \DateTimeImmutable($start);$last=new \DateTimeImmutable($end);
+            if($first->diff($last)->days>3660)throw new HttpException('Selecciona un rango de hasta diez años para generar el calendario.');
+            // La fecha es única en toda la tabla. No mover jornadas entre años escolares.
+            $existing=$this->rows('SELECT fecha,anio_escolar_id FROM calendario_escolar WHERE fecha BETWEEN ? AND ? FOR UPDATE',[$start,$end]);
+            foreach($existing as $row)if((int)$row['anio_escolar_id']!==$yearId)throw new HttpException('El rango contiene fechas de otro año escolar. Revisa el periodo antes de generar.',409);
+            $known=array_fill_keys(array_column($existing,'fecha'),true);$created=0;
+            $insert=$this->db->prepare('INSERT INTO calendario_escolar (anio_escolar_id,fecha,modalidad,descripcion) VALUES (?,?,?,NULL)');
+            for($day=$first;$day<=$last;$day=$day->modify('+1 day')) {
+                $date=$day->format('Y-m-d');if(isset($known[$date]))continue;
+                $insert->execute([$yearId,$date,(int)$day->format('N')<=5?'PRESENCIAL':'SIN_CLASES']);$created++;
+            }
+            return ['creados'=>$created,'conservados'=>count($existing),'fecha_inicio'=>$start,'fecha_fin'=>$end];
+        });
+    }
+    private function saveSectionPeriod(array $in,int $actor,?int $id):array
+    {
+        SchemaVersion::requireCurrent($this->db);
+        return $this->atomic($actor,function()use($in,$id){
+            $yearId=StudentInput::id($in['anio_escolar_id']??null,'año escolar');$this->year($yearId);
+            $grade=StudentInput::id($in['grado_id']??null,'grado');$this->exists('grados',$grade);
+            $name=StudentInput::text($in,'nombre',10);$state=$in['estado']??1;
+            if(!in_array($name,['A','B'],true))throw new HttpException('Solo se permiten las secciones A y B.');
+            if(!in_array($state,[0,1,'0','1'],true))throw new HttpException('Estado de sección inválido.');
+            if($id){
+                $old=$this->exists('secciones',$id);
+                if((int)$old['grado_id']!==$grade||$old['nombre']!==$name){
+                    if($this->historical('secciones',$id))throw new HttpException('Esta sección conserva historial. Retírala del periodo y configura otra; no se cambian sus datos históricos.',409);
+                    $this->run('UPDATE secciones SET grado_id=?,nombre=? WHERE id=?',[$grade,$name,$id]);
+                }
+            }else{
+                $existing=$this->rows('SELECT id FROM secciones WHERE grado_id=? AND nombre=? FOR UPDATE',[$grade,$name]);
+                if($existing)$id=(int)$existing[0]['id'];else{$this->run('INSERT INTO secciones (grado_id,nombre) VALUES (?,?)',[$grade,$name]);$id=(int)$this->db->lastInsertId();}
+            }
+            if((int)$state===0 && $this->rows("SELECT id FROM matriculas WHERE seccion_id=? AND anio_escolar_id=? AND estado='MATRICULADO' LIMIT 1",[$id,$yearId]))throw new HttpException('La sección tiene matrículas en este periodo. Revisa su distribución antes de retirarla.',409);
+            $this->run('INSERT INTO secciones_periodos (seccion_id,anio_escolar_id,estado) VALUES (?,?,?) ON DUPLICATE KEY UPDATE estado=VALUES(estado)',[$id,$yearId,(int)$state]);
+            return $this->detail('secciones',$id)+['anio_escolar_id'=>$yearId,'estado'=>(int)$state];
+        });
+    }
+    private function ensureGrades():void
+    {
+        foreach(['Primaria'=>6,'Secundaria'=>5] as $level=>$count){
+            $levels=$this->rows('SELECT id FROM niveles WHERE nombre=?',[$level]);
+            if(count($levels)!==1)throw new HttpException('Revisa los niveles institucionales antes de crear el periodo.',409);
+            $levelId=$levels[0]['id'];$grades=$this->rows('SELECT nombre FROM grados WHERE nivel_id=?',[$levelId]);
+            for($number=1;$number<=$count;$number++){
+                $matching=array_filter($grades,fn($g)=>preg_match('/^\s*'. $number .'\D/u',$g['nombre']));
+                if(!$matching)$this->run('INSERT INTO grados (nivel_id,nombre) VALUES (?,?)',[$levelId,$number.'º Grado']);
+            }
+        }
+    }
+    private function sectionRevision(int $year):string
+    {
+        return $this->revision($this->rows('SELECT seccion_id,estado FROM '.SchemaVersion::periods($this->db).' sp WHERE anio_escolar_id=? ORDER BY seccion_id',[$year]));
+    }
+    public function configureSections(array $in,int $actor):array
+    {
+        SchemaVersion::requireCurrent($this->db);
+        return $this->atomic($actor,function()use($in){
+            $yearId=StudentInput::id($in['anio_escolar_id']??null,'año escolar');$this->year($yearId);
+            if(!hash_equals($this->sectionRevision($yearId),StudentInput::text($in,'revision',64)))throw new HttpException('La configuración cambió. Recarga antes de guardar.',409);
+            $entries=$in['grados']??null;if(!is_array($entries)||!array_is_list($entries)||count($entries)!==11)throw new HttpException('Envía la configuración de los once grados.');
+            $seen=[];$changed=0;
+            foreach($entries as $entry){
+                if(!is_array($entry))throw new HttpException('Configuración de grado inválida.');
+                $grade=StudentInput::id($entry['id']??null,'grado');if(isset($seen[$grade]))throw new HttpException('Grado repetido.');$seen[$grade]=true;
+                $rows=$this->rows('SELECT g.nombre,n.nombre AS nivel FROM grados g JOIN niveles n ON n.id=g.nivel_id WHERE g.id=?',[$grade]);
+                if(!$rows||!preg_match('/^\s*([1-6])\D/u',$rows[0]['nombre'],$match)||!in_array($rows[0]['nivel'],['Primaria','Secundaria'],true)||(int)$match[1]>($rows[0]['nivel']==='Primaria'?6:5))throw new HttpException('Grado fuera de la estructura institucional.');
+                foreach(['A','B'] as $name){
+                    if(!is_bool($entry[$name]??null))throw new HttpException('Selecciona el estado de A y B.');$state=(int)$entry[$name];
+                    $sections=$this->rows('SELECT id FROM secciones WHERE grado_id=? AND nombre=? FOR UPDATE',[$grade,$name]);
+                    if(!$sections&&!$state)continue;
+                    if(!$sections){$this->run('INSERT INTO secciones (grado_id,nombre) VALUES (?,?)',[$grade,$name]);$id=(int)$this->db->lastInsertId();}else $id=(int)$sections[0]['id'];
+                    $old=$this->rows('SELECT estado FROM secciones_periodos WHERE seccion_id=? AND anio_escolar_id=?',[$id,$yearId]);
+                    if((int)($old[0]['estado']??0)===$state)continue;
+                    if(!$state){
+                        $relations=['matriculas','tutorias'];
+                        if($this->rows("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='asignaciones_docentes'"))$relations[]='asignaciones_docentes';
+                        foreach($relations as $table)if($this->rows("SELECT id FROM $table WHERE seccion_id=? AND anio_escolar_id=? LIMIT 1",[$id,$yearId]))throw new HttpException('La sección '.$rows[0]['nombre'].' '.$name.' tiene registros académicos asociados. Revisa su distribución antes de deshabilitarla; no se guardó ningún cambio.',409);
+                    }
+                    $this->run('INSERT INTO secciones_periodos (seccion_id,anio_escolar_id,estado) VALUES (?,?,?) ON DUPLICATE KEY UPDATE estado=VALUES(estado)',[$id,$yearId,$state]);$changed++;
+                }
+            }
+            return ['actualizadas'=>$changed];
         });
     }
     public function finish(int $id,array $in,int $actor): array

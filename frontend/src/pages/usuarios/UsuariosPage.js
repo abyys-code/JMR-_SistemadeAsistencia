@@ -10,7 +10,7 @@ export async function renderUsuariosPage(){
   const page=document.createElement('div');page.className='space-y-5';let teachers=false,number=1,version=0;
   page.innerHTML=`<div class="flex flex-wrap justify-between items-center gap-4"><div><h2 class="text-2xl font-bold">Usuarios y docentes</h2><p class="text-sm text-slate-500 mt-2">Cuentas de acceso y datos personales del personal</p></div><button id="new-user" class="student-primary">+ Registrar usuario</button></div><p id="users-notice" role="status" class="hidden bg-emerald-50 text-emerald-800 p-4 rounded-xl text-sm"></p><div id="users-stats" class="grid sm:grid-cols-3 gap-4"></div><div class="flex gap-2" role="group" aria-label="Vista del directorio"><button type="button" id="all-users" class="student-primary" aria-pressed="true">Todos los usuarios</button><button type="button" id="teachers-only" class="student-secondary" aria-pressed="false">Docentes</button></div><form id="user-filters" class="grid sm:grid-cols-2 xl:grid-cols-4 gap-3 bg-white border border-slate-200 rounded-xl p-4"><div><label for="users-q" class="text-xs text-slate-500">Buscar</label><input id="users-q" name="q" class="form-input mt-1" maxlength="100" placeholder="Nombre, usuario o documento"></div><div><label for="users-role" class="text-xs text-slate-500">Rol</label><select id="users-role" name="rol_id" class="form-input mt-1"><option value="">Todos</option>${roles.map(r=>`<option value="${r.id}">${esc(r.nombre)}</option>`).join('')}</select></div><div><label for="users-state" class="text-xs text-slate-500">Estado</label><select id="users-state" name="estado" class="form-input mt-1"><option value="">Todos</option><option value="1">Habilitado</option><option value="0">Desactivado</option></select></div><div class="flex gap-2 items-end"><button type="submit" class="student-primary">Buscar</button><button id="reset-users" type="button" class="student-secondary">Limpiar</button></div></form><div id="users-list"></div>`;
   const filter=page.querySelector('form');
-  const notice=message=>{const el=page.querySelector('#users-notice');el.textContent=message;el.classList.toggle('hidden',!message);};
+  const notice=(message,error=false)=>{const el=page.querySelector('#users-notice');el.textContent=message;el.classList.toggle('hidden',!message);el.setAttribute('role',error?'alert':'status');for(const name of ['bg-emerald-50','text-emerald-800'])el.classList.toggle(name,!error);for(const name of ['bg-rose-50','text-rose-700'])el.classList.toggle(name,error);};
   async function refresh(){
     const current=++version,list=page.querySelector('#users-list');list.textContent='Consultando cuentas…';list.setAttribute('aria-busy','true');
     try{
@@ -30,7 +30,7 @@ export async function renderUsuariosPage(){
   async function saved(data){
     if(data.requiere_login){authService.clear();window.dispatchEvent(new Event('sigae:logged-out'));return;}
     if(Number(data.usuario.id)===authService.getCurrentUser().id){await authService.restore();window.dispatchEvent(new Event('sigae:profile-updated'));return;}
-    notice('Cuenta guardada en MySQL.');await refresh();if(page.isConnected)showDetail(data);
+    notice('Cuenta guardada correctamente.');await refresh();if(page.isConnected)showDetail(data);
   }
   filter.onsubmit=event=>{event.preventDefault();number=1;refresh();};
   page.querySelector('#reset-users').onclick=()=>{filter.reset();number=1;refresh();};
@@ -49,7 +49,7 @@ export async function renderUsuariosPage(){
         modal.body.innerHTML=`<p class="text-sm">${esc(data.usuario.nombres)} ${esc(data.usuario.apellidos)} · ${esc(data.usuario.username)}</p><p class="text-sm text-slate-500 mt-3">Se retirará de la gestión operativa y se bloqueará su acceso. Sus datos, asignaciones y asistencias históricas se conservarán.</p><p role="alert" class="text-sm text-rose-700 mt-3"></p><button class="student-primary mt-5">Confirmar eliminación</button>`;
         const confirm=modal.body.querySelector('button');confirm.onclick=async()=>{confirm.disabled=true;modal.busy(true);try{await userService.archive(data.usuario.id,data.revision,scope);modal.busy(false);modal.close();notice('Cuenta eliminada de la gestión operativa.');await refresh();}catch(e){modal.body.querySelector('[role=alert]').textContent=e.message;}finally{confirm.disabled=false;modal.busy(false);}};
       }
-    }catch(e){notice(e.message);}finally{button.disabled=false;}
+    }catch(e){notice(e.message,true);}finally{button.disabled=false;}
   };
   window.addEventListener('hashchange',()=>{version++;page.querySelectorAll('dialog').forEach(d=>d.close());},{once:true});
   await refresh();return page;

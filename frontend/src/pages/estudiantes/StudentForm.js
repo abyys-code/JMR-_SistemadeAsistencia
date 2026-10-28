@@ -3,7 +3,7 @@ import { escapeHtml as esc } from '../../utils/escapeHtml.js';
 import { createModal } from '../../components/ui/Modal.js';
 import { esDniValido, esTextoNoVacio } from '../../utils/validators.js';
 
-const labels = {nombres:'Nombres',apellidos:'Apellidos',tipo_documento:'Tipo de documento',numero_documento:'Número de documento',genero:'Género',correo:'Correo electrónico',telefono:'Teléfono',codigo_estudiante:'Código del estudiante',parentesco:'Parentesco'};
+const labels = {nombres:'Nombres',apellidos:'Apellidos',tipo_documento:'Tipo de documento',numero_documento:'Número de documento',genero:'Sexo',tiene_discapacidad:'¿Tiene alguna discapacidad?',tipo_discapacidad:'Tipo de discapacidad',correo:'Correo electrónico',telefono:'Teléfono',codigo_estudiante:'Código del estudiante',parentesco:'Parentesco'};
 const limits = {nombres:100,apellidos:100,tipo_documento:20,numero_documento:20,genero:20,correo:100,telefono:20,codigo_estudiante:20,parentesco:50};
 function field(prefix, key, value = '', required = true) {
   if (key === 'tipo_documento') {
@@ -26,9 +26,9 @@ export function openStudentForm(parent, catalog, detail, onSaved) {
   let processing = false;
   modal.body.innerHTML = `<form class="space-y-6" novalidate>
     <div id="form-fields" class="space-y-6">
-    <section><h3 class="font-semibold text-sm mb-4">1. Datos del estudiante</h3><div class="grid sm:grid-cols-2 gap-4">${['nombres','apellidos','tipo_documento','numero_documento','codigo_estudiante','genero','correo','telefono'].map(key => field('e',key,student[key],!['genero','correo','telefono'].includes(key))).join('')}</div><p class="text-xs text-slate-500 mt-3">Estado: ${esc(student.estado || 'ACTIVO')} · El código se genera a partir del documento, conservando ceros iniciales y letras.</p></section>
-    <section class="border-t border-slate-200 pt-5"><h3 class="font-semibold text-sm mb-4">2. Apoderado principal</h3><p class="text-xs text-slate-500 mb-4">Busca por tipo y número de documento para reutilizar una persona. Sus datos compartidos se conservan.</p><div class="grid sm:grid-cols-2 gap-4">${['tipo_documento','numero_documento','nombres','apellidos','telefono','correo','parentesco'].map(key => field('a',key,principal[key],key !== 'correo')).join('')}</div>
-    <div class="flex flex-wrap gap-3 mt-4"><button type="button" id="find-guardian" class="student-secondary">Buscar por documento</button><button type="button" id="change-guardian" class="student-secondary">Cambiar apoderado</button></div><div id="guardian-result" class="mt-3" role="status"></div><label class="flex gap-2 items-center text-sm mt-4"><input type="checkbox" checked disabled> Apoderado principal</label></section>
+    <section><h3 class="font-semibold text-sm mb-4">1. Datos del estudiante</h3><div class="grid sm:grid-cols-2 gap-4">${['nombres','apellidos','tipo_documento','numero_documento','genero','correo'].map(key => field('e',key,student[key],!['genero','correo','telefono'].includes(key))).join('')}</div><div class="grid sm:grid-cols-2 gap-4 mt-4"><label class="text-sm">¿Tiene alguna discapacidad?<select name="e-tiene_discapacidad" class="form-input mt-1"><option value="">No especificado</option><option value="1" ${Number(student.tiene_discapacidad)===1?'selected':''}>Sí</option><option value="0" ${student.tiene_discapacidad!=null&&Number(student.tiene_discapacidad)===0?'selected':''}>No</option></select></label><label class="text-sm" id="disability-type">Tipo de discapacidad (opcional)<input name="e-tipo_discapacidad" class="form-input mt-1" maxlength="100" value="${esc(student.tipo_discapacidad||'')}"></label></div></section>
+    <section class="border-t border-slate-200 pt-5"><h3 class="font-semibold text-sm mb-4">2. Apoderado principal</h3><label class="flex items-center gap-2 text-sm mb-4"><input type="checkbox" name="include-guardian" ${principal.persona_id?'checked':''}> Registrar o vincular apoderado</label><fieldset id="guardian-fields"><p class="text-xs text-slate-500 mb-4">Busca por tipo y número de documento para reutilizar una persona. Sus datos compartidos se conservan.</p><div class="grid sm:grid-cols-2 gap-4">${['numero_documento','nombres','apellidos','telefono'].map(key => field('a',key,principal[key],key !== 'correo')).join('')}</div>
+    <input type="hidden" name="a-tipo_documento" value="DNI"><input type="hidden" name="a-correo" value="${esc(principal.correo||'')}"><input type="hidden" name="a-parentesco" value="${esc(principal.parentesco||'Apoderado')}"><div class="flex flex-wrap gap-3 mt-4"><button type="button" id="find-guardian" class="student-secondary">Buscar por documento</button><button type="button" id="change-guardian" class="student-secondary">Cambiar apoderado</button></div><div id="guardian-result" class="mt-3" role="status"></div><label class="flex gap-2 items-center text-sm mt-4"><input type="checkbox" checked disabled> Apoderado principal</label></fieldset></section>
     <section class="border-t border-slate-200 pt-5"><h3 class="font-semibold text-sm mb-4">3. Ubicación académica</h3>${editing ? `<p class="text-sm text-slate-500">Se conserva el historial académico. La edición no cambia el periodo ni la sección registrados.</p><div class="mt-3 text-sm space-y-2">${detail.matriculas.map(m => `<p>${esc(m.anio)} · ${esc(m.nivel)} · ${esc(m.grado)} ${esc(m.seccion)} · ${esc(m.estado)}</p>`).join('') || '<p>Sin registros académicos.</p>'}</div>` : `<div class="grid sm:grid-cols-2 gap-4"><div><label class="block text-xs font-medium mb-2" for="year">Año escolar *</label><select required id="year" class="form-input">${options(catalog.anios.filter(a => a.permite_matricula),'id','anio')}</select></div><div><label class="block text-xs font-medium mb-2" for="level">Nivel educativo *</label><select required id="level" class="form-input">${options(catalog.niveles)}</select></div><div><label class="block text-xs font-medium mb-2" for="grade">Grado *</label><select required id="grade" class="form-input" disabled>${options([])}</select></div><div><label class="block text-xs font-medium mb-2" for="section">Sección *</label><select required id="section" class="form-input" disabled>${options([])}</select></div></div><p class="text-xs text-slate-500 mt-3">El periodo y la sección se registrarán junto con los datos del estudiante.</p>${!catalog.anios.some(a => a.permite_matricula) ? '<p class="text-sm text-amber-700 mt-3">No hay años habilitados para nuevos registros. Configura la estructura académica antes de registrar.</p>' : ''}`}</section>
     </div><section id="confirmation" class="hidden border-t border-slate-200 pt-5"><h3 class="font-semibold mb-4">4. Confirmación</h3><div id="summary" class="space-y-3 text-sm"></div><p class="text-xs text-slate-500 mt-4">Revisa los datos antes de guardar. Toda la operación se confirma en una única transacción.</p></section>
     <p id="student-form-error" role="alert" class="hidden p-3 rounded-lg bg-rose-50 text-rose-700 text-sm"></p><div class="flex flex-wrap gap-3 border-t border-slate-200 pt-5"><button type="button" id="review" class="student-primary">Revisar datos</button><button type="button" id="correct" class="student-secondary hidden">Corregir datos</button><button type="submit" id="save" class="student-primary hidden">${editing ? 'Guardar cambios' : 'Registrar estudiante'}</button><button type="button" id="cancel" class="student-secondary">Cancelar</button></div></form>`;
@@ -42,15 +42,16 @@ export function openStudentForm(parent, catalog, detail, onSaved) {
     get('a-telefono').required = !selected;
   };
   setSelected(selectedGuardian);
-  const syncCode = () => { get('e-codigo_estudiante').value = get('e-numero_documento').value; };
-  get('e-numero_documento').addEventListener('input', syncCode);
-  syncCode();
+  const guardianToggle=get('include-guardian'),guardianFields=form.querySelector('#guardian-fields');
+  const syncGuardian=()=>{guardianFields.hidden=!guardianToggle.checked;guardianFields.disabled=!guardianToggle.checked;};guardianToggle.onchange=syncGuardian;syncGuardian();
+  const syncDisability=()=>{const enabled=get('e-tiene_discapacidad').value==='1';form.querySelector('#disability-type').hidden=!enabled;if(!enabled)get('e-tipo_discapacidad').value='';};get('e-tiene_discapacidad').onchange=syncDisability;syncDisability();
   if (!editing) {
     const year = modal.body.querySelector('#year');
     if (catalog.anio_vigente_id && catalog.anios.some(a => Number(a.id) === catalog.anio_vigente_id && a.permite_matricula)) year.value = String(catalog.anio_vigente_id);
     const level = modal.body.querySelector('#level'), grade = modal.body.querySelector('#grade'), section = modal.body.querySelector('#section');
     level.onchange = () => { grade.innerHTML = options(catalog.grados.filter(g => String(g.nivel_id) === level.value)); grade.disabled = !level.value; section.innerHTML = options([]); section.disabled = true; };
-    grade.onchange = () => { section.innerHTML = options(catalog.secciones.filter(s => String(s.grado_id) === grade.value)); section.disabled = !grade.value; };
+    year.onchange=()=>{section.innerHTML=options([]);section.disabled=true;grade.value='';};
+    grade.onchange = () => { section.innerHTML = options(catalog.secciones.filter(s => String(s.grado_id) === grade.value && catalog.secciones_periodos.some(p=>String(p.seccion_id)===String(s.id)&&String(p.anio_escolar_id)===year.value&&Number(p.estado)===1))); section.disabled = !grade.value; };
   }
   modal.body.querySelector('#change-guardian').onclick = () => { setSelected(false); guardianGender=null; modal.body.querySelector('#guardian-result').textContent='Puedes introducir o buscar otro documento. Los datos actuales no se guardan automáticamente.'; };
   modal.body.querySelector('#find-guardian').onclick = async event => {
@@ -72,21 +73,23 @@ export function openStudentForm(parent, catalog, detail, onSaved) {
     error('');
     if (!form.reportValidity()) return false;
     for (const input of form.querySelectorAll('input[required]')) {
+      if(input.matches(':disabled'))continue;
       if (!esTextoNoVacio(input.value)) { error('Completa todos los campos obligatorios.'); input.focus(); return false; }
     }
-    for (const prefix of ['e','a']) {
+    for (const prefix of (guardianToggle.checked?['e','a']:['e'])) {
       if (get(`${prefix}-tipo_documento`).value.trim().toUpperCase()==='DNI' && !esDniValido(get(`${prefix}-numero_documento`).value)) { error('Los documentos DNI deben tener ocho dígitos.'); get(`${prefix}-numero_documento`).focus(); return false; }
     }
-    if (get('e-numero_documento').value.trim() === get('a-numero_documento').value.trim()) { error('El estudiante y su apoderado deben ser personas distintas.'); return false; }
+    if (guardianToggle.checked && get('e-numero_documento').value.trim() === get('a-numero_documento').value.trim()) { error('El estudiante y su apoderado deben ser personas distintas.'); return false; }
     if (!editing && (!modal.body.querySelector('#grade').value || !modal.body.querySelector('#section').value)) { error('Selecciona el grado y la sección.'); return false; }
     return true;
   }
   function payload() {
     const estudiante={}, apoderado={};
-    for (const key of ['nombres','apellidos','tipo_documento','numero_documento','genero','correo','telefono','codigo_estudiante']) estudiante[key]=get(`e-${key}`).value.trim();
+    for (const key of ['nombres','apellidos','tipo_documento','numero_documento','genero','correo']) estudiante[key]=get(`e-${key}`).value.trim();
     for (const key of ['nombres','apellidos','tipo_documento','numero_documento','telefono','correo','parentesco']) apoderado[key]=get(`a-${key}`).value.trim();
     apoderado.es_principal=true; apoderado.genero=guardianGender;
-    const data={estudiante,apoderado};
+    estudiante.telefono=student.telefono||null;estudiante.tiene_discapacidad=get('e-tiene_discapacidad').value===''?null:Number(get('e-tiene_discapacidad').value);estudiante.tipo_discapacidad=get('e-tipo_discapacidad').value.trim()||null;
+    const data={estudiante,apoderado:guardianToggle.checked?apoderado:null};
     if (editing) data.revision=detail.revision;
     else data.matricula={anio_escolar_id:modal.body.querySelector('#year').value,nivel_id:modal.body.querySelector('#level').value,grado_id:modal.body.querySelector('#grade').value,seccion_id:modal.body.querySelector('#section').value};
     return data;
@@ -95,7 +98,7 @@ export function openStudentForm(parent, catalog, detail, onSaved) {
   review.onclick = () => {
     if (!validate()) return;
     const data=payload();
-    modal.body.querySelector('#summary').innerHTML = `<div class="rounded-xl bg-slate-50 p-4"><b>Estudiante</b><dl class="mt-3 grid sm:grid-cols-2 gap-2">${Object.entries(data.estudiante).map(([key,value])=>`<div><dt class="text-xs text-slate-500">${labels[key]}</dt><dd>${esc(value || 'Sin información')}</dd></div>`).join('')}</dl></div><div class="rounded-xl bg-slate-50 p-4"><b>Apoderado principal</b><dl class="mt-3 grid sm:grid-cols-2 gap-2">${Object.entries(data.apoderado).filter(([key])=>labels[key]).map(([key,value])=>`<div><dt class="text-xs text-slate-500">${labels[key]}</dt><dd>${esc(value || 'Sin información')}</dd></div>`).join('')}</dl></div><div class="rounded-xl bg-slate-50 p-4"><b>Ubicación académica</b><p class="mt-2">${editing ? 'Se conserva todo el historial académico.' : ['#year','#level','#grade','#section'].map(id=>esc(modal.body.querySelector(id).selectedOptions[0]?.textContent)).join(' · ')}</p></div>`;
+    modal.body.querySelector('#summary').innerHTML = `<div class="rounded-xl bg-slate-50 p-4"><b>Estudiante</b><dl class="mt-3 grid sm:grid-cols-2 gap-2">${Object.entries(data.estudiante).filter(([key])=>key!=='telefono').map(([key,value])=>`<div><dt class="text-xs text-slate-500">${labels[key]}</dt><dd>${esc(key==='tiene_discapacidad'?(value==null?'No especificada':value===1?'Sí':'No'):(value || 'Sin información'))}</dd></div>`).join('')}</dl></div><div class="rounded-xl bg-slate-50 p-4"><b>Apoderado principal</b><dl class="mt-3 grid sm:grid-cols-2 gap-2">${Object.entries(data.apoderado||{}).filter(([key])=>labels[key]).map(([key,value])=>`<div><dt class="text-xs text-slate-500">${labels[key]}</dt><dd>${esc(value || 'Sin información')}</dd></div>`).join('')}</dl></div><div class="rounded-xl bg-slate-50 p-4"><b>Ubicación académica</b><p class="mt-2">${editing ? 'Se conserva todo el historial académico.' : ['#year','#level','#grade','#section'].map(id=>esc(modal.body.querySelector(id).selectedOptions[0]?.textContent)).join(' · ')}</p></div>`;
     fields.classList.add('hidden'); confirmation.classList.remove('hidden'); save.classList.remove('hidden'); correct.classList.remove('hidden'); review.classList.add('hidden'); save.focus();
   };
   correct.onclick = () => { fields.classList.remove('hidden'); confirmation.classList.add('hidden'); save.classList.add('hidden'); correct.classList.add('hidden'); review.classList.remove('hidden'); };

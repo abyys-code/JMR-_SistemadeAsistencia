@@ -1,5 +1,6 @@
 <?php
 namespace App\Models;
+use App\Services\SchemaVersion;
 use App\Core\Database;
 use App\Core\HttpException;
 use App\Services\StudentInput;
@@ -26,18 +27,25 @@ class Student extends BaseModel
         return ['anios'=>$years,'anio_vigente_id'=>count($current)===1 ? $current[0] : null,
             'niveles'=>$this->query('SELECT id,nombre FROM niveles ORDER BY nombre'),
             'grados'=>$this->query('SELECT id,nivel_id,nombre FROM grados ORDER BY nombre'),
-            'secciones'=>$this->query('SELECT id,grado_id,nombre FROM secciones ORDER BY nombre')];
+            'secciones'=>$this->query('SELECT id,grado_id,nombre FROM secciones ORDER BY nombre'),
+            'estructura_actualizada'=>SchemaVersion::current($this->db),
+            'secciones_periodos'=>$this->query('SELECT seccion_id,anio_escolar_id,estado FROM '.SchemaVersion::periods($this->db).' sp')];
     }
     public function listing(array $filters): array
     {
         $page=isset($filters['page']) ? StudentInput::id($filters['page'],'página') : 1;
         $year=empty($filters['anio_escolar_id']) ? 0 : StudentInput::id($filters['anio_escolar_id'],'año');
-        $params=[$year]; $where=" WHERE e.estado<>'ELIMINADO'";
+        $params=[$year]; $where=" WHERE e.estado='ACTIVO'";
         if ($year) $where.=' AND m.id IS NOT NULL';
         if (!empty($filters['q'])) {
             $q=StudentInput::text($filters,'q',100); $q=str_replace(['!','%','_'],['!!','!%','!_'],$q);
             $where.=" AND (CONCAT(p.nombres,' ',p.apellidos) LIKE ? ESCAPE '!' OR p.numero_documento LIKE ? ESCAPE '!' OR e.codigo_estudiante LIKE ? ESCAPE '!')";
             array_push($params,'%'.$q.'%','%'.$q.'%','%'.$q.'%');
+        }
+        if(isset($filters['discapacidad'])&&$filters['discapacidad']!=='')SchemaVersion::requireCurrent($this->db);
+        if (isset($filters['discapacidad']) && $filters['discapacidad']!=='') {
+            if(!in_array($filters['discapacidad'],['0','1','sin_dato'],true))throw new HttpException('Filtro de discapacidad inválido.');
+            if($filters['discapacidad']==='sin_dato')$where.=' AND e.tiene_discapacidad IS NULL';else{$where.=' AND e.tiene_discapacidad=?';$params[]=(int)$filters['discapacidad'];}
         }
         if (!empty($filters['estado'])) {
             if (!in_array($filters['estado'],['ACTIVO','INACTIVO'],true)) throw new HttpException('Estado de estudiante inválido.');
@@ -47,12 +55,12 @@ class Student extends BaseModel
         $from=' FROM estudiantes e JOIN personas p ON p.id=e.persona_id LEFT JOIN matriculas m ON m.estudiante_id=e.id AND m.anio_escolar_id=? LEFT JOIN secciones s ON s.id=m.seccion_id LEFT JOIN grados g ON g.id=s.grado_id LEFT JOIN niveles n ON n.id=g.nivel_id';
         $total=(int)$this->query('SELECT COUNT(*) AS total'.$from.$where,$params)[0]['total'];
         $offset=($page-1)*20;
-        $rows=$this->query('SELECT e.id,e.codigo_estudiante,e.estado,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion'.$from.$where.' ORDER BY p.apellidos,p.nombres,e.id LIMIT 20 OFFSET '.$offset,$params);
+        $rows=$this->query('SELECT e.id,e.codigo_estudiante,e.estado,'.(SchemaVersion::current($this->db)?'e.tiene_discapacidad,e.tipo_discapacidad':'NULL AS tiene_discapacidad,NULL AS tipo_discapacidad').',p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion'.$from.$where.' ORDER BY p.apellidos,p.nombres,e.id LIMIT 20 OFFSET '.$offset,$params);
         return ['items'=>$rows,'total'=>$total,'page'=>$page,'page_size'=>20];
     }
     public function detail(int $id): array
     {
-        $rows=$this->query("SELECT e.id,e.persona_id,e.codigo_estudiante,e.estado,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM estudiantes e JOIN personas p ON p.id=e.persona_id WHERE e.id=? AND e.estado<>'ELIMINADO'",[$id]);
+        $rows=$this->query('SELECT e.id,e.persona_id,e.codigo_estudiante,e.estado,'.(SchemaVersion::current($this->db)?'e.tiene_discapacidad,e.tipo_discapacidad':'NULL AS tiene_discapacidad,NULL AS tipo_discapacidad').",p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM estudiantes e JOIN personas p ON p.id=e.persona_id WHERE e.id=? AND e.estado<>'ELIMINADO'",[$id]);
         if (!$rows) throw new HttpException('Estudiante no encontrado.',404);
         $detail=['estudiante'=>$rows[0],
             'apoderados'=>$this->query('SELECT ea.id AS relacion_id,ea.parentesco,ea.es_principal,a.id AS apoderado_id,p.id AS persona_id,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM estudiante_apoderado ea JOIN apoderados a ON a.id=ea.apoderado_id JOIN personas p ON p.id=a.persona_id WHERE ea.estudiante_id=? AND NOT EXISTS (SELECT 1 FROM usuarios u WHERE u.persona_id=p.id AND u.estado=2) AND NOT EXISTS (SELECT 1 FROM estudiantes archived WHERE archived.persona_id=p.id AND archived.estado=\'ELIMINADO\') ORDER BY ea.es_principal DESC,ea.id',[$id]),
@@ -96,6 +104,7 @@ class Student extends BaseModel
         $years=$this->query('SELECT estado,fecha_inicio,fecha_fin FROM anios_escolares WHERE id=? FOR UPDATE',[$m['anio_escolar_id']]);
         if (!$years || (int)$years[0]['estado']!==1 || $years[0]['fecha_fin']<date('Y-m-d') || $years[0]['fecha_inicio']>$years[0]['fecha_fin']) throw new HttpException('El año escolar no admite nuevas matrículas.');
         $sections=$this->query('SELECT s.id FROM secciones s JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE s.id=? AND g.id=? AND n.id=? FOR UPDATE',[$m['seccion_id'],$m['grado_id'],$m['nivel_id']]);
+        if (SchemaVersion::current($this->db) && !$this->query('SELECT seccion_id FROM secciones_periodos WHERE seccion_id=? AND anio_escolar_id=? AND estado=1 FOR UPDATE',[$m['seccion_id'],$m['anio_escolar_id']]))throw new HttpException('La sección no está habilitada en este periodo escolar.');
         if (!$sections) throw new HttpException('La sección no corresponde al grado y nivel seleccionados.');
     }
     private function resolveGuardian(array $person): int
@@ -106,7 +115,7 @@ class Student extends BaseModel
             $existing=$rows[0]; $differences=[];
             foreach ($person as $key=>$value) {
                 // Guardian gender is not requested; omitted gender is preserved.
-                if ($key==='genero' && $value===null) continue;
+                if (in_array($key,['genero','correo'],true) && $value===null) continue;
                 $before=$existing[$key]===null || trim($existing[$key])==='' ? null : trim($existing[$key]);
                 $equal=$key==='tipo_documento' ? mb_strtolower($before ?? '')===mb_strtolower($value ?? '') : $before===$value;
                 if (!$equal) $differences[]=$key;
@@ -121,19 +130,24 @@ class Student extends BaseModel
         if ($rows) return (int)$rows[0]['id'];
         $this->execute('INSERT INTO apoderados (persona_id) VALUES (?)',[$personaId]); return (int)$this->db->lastInsertId();
     }
-    public function create(array $input): array
+    public function create(array $input,bool $import=false): array
     {
-        $data=StudentInput::integral($input,true);
+        $data=StudentInput::integral($input,true,$import);
         return $this->atomic(function () use ($data) {
-            $this->academic($data['matricula']);
+            if(isset($data['matricula']))$this->academic($data['matricula']);
             if ($this->query('SELECT id FROM personas WHERE numero_documento=?',[$data['persona']['numero_documento']])) throw new HttpException('El documento del estudiante ya pertenece a una persona registrada. No se creó un duplicado.',409);
             if ($this->query('SELECT id FROM estudiantes WHERE codigo_estudiante=?',[$data['codigo']])) throw new HttpException('El código del estudiante ya existe.',409);
             $personaId=$this->insertPerson($data['persona']);
             $this->execute("INSERT INTO estudiantes (persona_id,codigo_estudiante,estado) VALUES (?,?,'ACTIVO')",[$personaId,$data['codigo']]); $studentId=(int)$this->db->lastInsertId();
+            if(!SchemaVersion::current($this->db) && $data['discapacidad']['tiene_discapacidad']!==null)SchemaVersion::requireCurrent($this->db);
+            if(SchemaVersion::current($this->db))$this->execute('UPDATE estudiantes SET tiene_discapacidad=?,tipo_discapacidad=? WHERE id=?',[...array_values($data['discapacidad']),$studentId]);
+            if($data['apoderado']){
             $guardianId=$this->resolveGuardian($data['apoderado']);
             $this->execute('INSERT INTO estudiante_apoderado (estudiante_id,apoderado_id,parentesco,es_principal) VALUES (?,?,?,1)',[$studentId,$guardianId,$data['parentesco']]);
+            }
+            if(isset($data['matricula'])){
             $m=$data['matricula'];
-            $this->execute("INSERT INTO matriculas (estudiante_id,seccion_id,anio_escolar_id,estado) VALUES (?,?,?,'MATRICULADO')",[$studentId,$m['seccion_id'],$m['anio_escolar_id']]);
+            $this->execute("INSERT INTO matriculas (estudiante_id,seccion_id,anio_escolar_id,estado) VALUES (?,?,?,'MATRICULADO')",[$studentId,$m['seccion_id'],$m['anio_escolar_id']]);}
             return $this->detail($studentId);
         });
     }
@@ -158,11 +172,15 @@ class Student extends BaseModel
             if ($changed && ($this->query('SELECT id FROM usuarios WHERE persona_id=?',[$personaId]) || $this->query('SELECT id FROM apoderados WHERE persona_id=?',[$personaId]))) throw new HttpException('Esta persona también está vinculada a una cuenta o apoderado. Su información compartida requiere revisión; no se actualizó.',409);
             $this->execute('UPDATE personas SET nombres=?,apellidos=?,tipo_documento=?,numero_documento=?,genero=?,correo=?,telefono=? WHERE id=?',array_merge(array_values($data['persona']),[$personaId]));
             $this->execute('UPDATE estudiantes SET codigo_estudiante=? WHERE id=?',[$data['codigo'],$id]);
+            if($data['actualiza_discapacidad']&&!SchemaVersion::current($this->db)&&$data['discapacidad']['tiene_discapacidad']!==null)SchemaVersion::requireCurrent($this->db);
+            if($data['actualiza_discapacidad']&&SchemaVersion::current($this->db))$this->execute('UPDATE estudiantes SET tiene_discapacidad=?,tipo_discapacidad=? WHERE id=?',[...array_values($data['discapacidad']),$id]);
+            if($data['apoderado']){
             $guardianId=$this->resolveGuardian($data['apoderado']);
             $this->execute('UPDATE estudiante_apoderado SET es_principal=0 WHERE estudiante_id=?',[$id]);
             $relation=$this->query('SELECT id FROM estudiante_apoderado WHERE estudiante_id=? AND apoderado_id=?',[$id,$guardianId]);
             if ($relation) $this->execute('UPDATE estudiante_apoderado SET parentesco=?,es_principal=1 WHERE id=?',[$data['parentesco'],$relation[0]['id']]);
             else $this->execute('INSERT INTO estudiante_apoderado (estudiante_id,apoderado_id,parentesco,es_principal) VALUES (?,?,?,1)',[$id,$guardianId,$data['parentesco']]);
+            }
             return $this->detail($id);
         });
     }

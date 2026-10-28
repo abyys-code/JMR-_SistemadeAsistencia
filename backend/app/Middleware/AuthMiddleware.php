@@ -8,7 +8,7 @@ class AuthMiddleware
     public static function handle(): array
     {
         if (empty($_SESSION['user_id'])) Response::error('Inicia sesión para continuar.', 401);
-        if (time() - ($_SESSION['last_activity'] ?? 0) > 1800 || time() - ($_SESSION['authenticated_at'] ?? 0) > 28800) {
+        if (time() - ($_SESSION['authenticated_at'] ?? 0) > 28800) {
             Session::destroy(); Response::error('Tu sesión expiró. Inicia sesión nuevamente.', 401);
         }
         $user = (new User())->byId((int)$_SESSION['user_id']);

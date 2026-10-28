@@ -31,7 +31,7 @@ El sistema SIGAE tiene como objetivo la digitalización y gestión del control d
 - **API HTTP RESTful:** Comunicación cliente-servidor mediante intercambio estricto de JSON.
 
 ### 2.3. Base de Datos
-- **MySQL 8.x / MariaDB:** Modelo relacional normalizado con soporte UTF8MB4 (archivo fuente en `database/bd.sql`).
+- **MySQL 8.x / MariaDB:** Modelo relacional normalizado con soporte UTF8MB4 (esquema actual en `database/sigae_db_actualizada.sql`).
 
 ---
 
@@ -107,11 +107,9 @@ La comunicación se gestiona exclusivamente mediante `frontend/src/services/api.
 
 Se mantienen controladores, modelos y middleware porque su separación tiene utilidad: los controladores coordinan la solicitud, los modelos encapsulan SQL y transacciones, y los middleware verifican sesión y permisos. `BaseController` comparte la lectura JSON, `BaseModel` la conexión PDO. Las validaciones específicas de estudiantes siguen en `Services/StudentInput.php`. No se añadieron capas ni se mezcló la lógica del dashboard con las rutas.
 
-## 5.2 Prototipos visuales de Figma
+## 5.2 Estructura operativa
 
-El prototipo React de la raíz (`src/`, `public/` y su configuración) y `Figma_GuiaVistas/` se conservan intactos como referencia visual temporal para los módulos pendientes. Su infraestructura `.figma/` y sus recursos no forman parte de la compilación operativa de `frontend/`. Los datos de demostración de esos prototipos permanecen aislados: no se conectan a MySQL ni se importan desde SIGAE. Podrán retirarse cuando termine el desarrollo de los módulos correspondientes y el usuario autorice su eliminación.
-
----
+Los prototipos Figma/React y sus configuraciones se retiraron. La raíz delega los comandos de desarrollo y compilación en frontend/. Las secciones se habilitan por periodo mediante secciones_periodos; tutorias conserva reasignaciones finalizadas. Cursos, asignaciones_docentes y horarios_clase se conservan para consulta histórica, sin gestionar permisos de asistencia. El SQL completo y la migración separada están indicados en README.md.
 
 ## 6. Consideraciones para Hosting Compartido (cPanel)
 

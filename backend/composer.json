@@ -9,9 +9,13 @@
     }
   },
   "require": {
-    "php": ">=7.4",
+    "php": ">=8.1",
     "ext-pdo": "*",
     "ext-pdo_mysql": "*",
-    "ext-mbstring": "*"
+    "ext-mbstring": "*",
+    "ext-zip": "*",
+    "ext-simplexml": "*",
+    "ext-zlib": "*",
+    "ext-iconv": "*"
   }
 }

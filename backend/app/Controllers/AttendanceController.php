@@ -12,6 +12,6 @@ class AttendanceController extends BaseController
     }
     public function save():void
     {
-        $user=RoleMiddleware::handle(['AUXILIAR','DOCENTE']);$result=(new Attendance())->save($this->getJsonInput(),$user['id']);Response::success($result,'Asistencia guardada en MySQL.');
+        $user=RoleMiddleware::handle(['AUXILIAR','DOCENTE']);$result=(new Attendance())->save($this->getJsonInput(),$user['id']);Response::success($result,'Asistencia guardada correctamente.');
     }
 }

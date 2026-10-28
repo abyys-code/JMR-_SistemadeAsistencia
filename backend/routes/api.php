@@ -14,6 +14,7 @@ $router->get('/api/health', function () { Response::success(['system' => 'SIGAE'
 $router->get('/api/reportes/catalogos', function () { (new ReportController())->read('catalog'); });
 $router->get('/api/reportes/estudiantes', function () { (new ReportController())->read('students'); });
 $router->get('/api/reportes', function () { (new ReportController())->read(); });
+$router->get('/api/reportes/pdf', function () { (new ReportController())->read('pdf'); });
 $router->get('/api/reportes/excel', function () { (new ReportController())->read('excel'); });
 $router->get('/health', function () { Response::success(['system' => 'SIGAE', 'status' => 'online']); });
 $router->get('/api/auth/csrf', function () { Response::success(['csrfToken' => Session::token()]); });
@@ -23,20 +24,21 @@ $router->get('/api/asistencias/catalogos', function () { (new AttendanceControll
 $router->get('/api/asistencias', function () { (new AttendanceController())->read(); });
 $router->post('/api/asistencias', function () { (new AttendanceController())->save(); });
 $router->get('/api/estudiantes/qr', function () { (new QrController())->student(); });
-foreach(['generar','regenerar','desactivar'] as $action)$router->post('/api/estudiantes/qr/'.$action,function()use($action){(new QrController())->student(true,$action);});
+foreach(['generar','desactivar'] as $action)$router->post('/api/estudiantes/qr/'.$action,function()use($action){(new QrController())->student(true,$action);});
 $router->get('/api/control-qr', function () { (new QrController())->entry(); });
 $router->post('/api/control-qr', function () { (new QrController())->entry(true); });
 $router->post('/api/auth/logout', function () { (new AuthController())->logout(); });
 $router->get('/api/usuarios/roles', function () { (new UserController())->read('roles'); });
 $router->get('/api/academico/catalogos', function () { (new AcademicController())->read('niveles','catalog'); });
-foreach (['niveles','grados','secciones','anios_escolares','cursos','asignaciones_docentes','calendario_escolar','configuracion_horarios'] as $resource) {
+$router->post('/api/academico/calendario_escolar/generar', function () { (new AcademicController())->write('calendario_escolar','generate'); });
+$router->post('/api/academico/secciones/configurar', function () { (new AcademicController())->write('secciones','configure'); });
+foreach (['secciones','anios_escolares','calendario_escolar','configuracion_horarios'] as $resource) {
     $path='/api/academico/'.$resource;
     $router->get($path, function () use($resource) { (new AcademicController())->read($resource); });
     $router->get($path.'/detalle', function () use($resource) { (new AcademicController())->read($resource,'detail'); });
     $router->post($path, function () use($resource) { (new AcademicController())->write($resource,'create'); });
     $router->put($path, function () use($resource) { (new AcademicController())->write($resource,'update'); });
 }
-$router->post('/api/academico/asignaciones_docentes/finalizar', function () { (new AcademicController())->write('asignaciones_docentes','finish'); });
 $router->get('/api/academico/jornada', function () { (new AcademicController())->read('calendario_escolar','rules'); });
 $router->get('/api/usuarios/persona', function () { (new UserController())->read('person'); });
 foreach (['usuarios'=>false,'docentes'=>true] as $resource=>$teachers) {
@@ -50,6 +52,7 @@ foreach (['usuarios'=>false,'docentes'=>true] as $resource=>$teachers) {
 $router->get('/api/estudiantes/catalogos', function () { (new StudentController())->read('catalog'); });
 $router->get('/api/estudiantes/detalle', function () { (new StudentController())->read('detail'); });
 $router->get('/api/estudiantes', function () { (new StudentController())->read('list'); });
+$router->post('/api/estudiantes/importar', function () { (new StudentController())->import(); });
 $router->get('/api/apoderados/buscar', function () { (new StudentController())->guardian(); });
 $router->post('/api/estudiantes', function () { (new StudentController())->write('create'); });
 $router->put('/api/estudiantes', function () { (new StudentController())->write('update'); });

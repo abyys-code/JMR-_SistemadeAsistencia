@@ -1,3 +1,22 @@
+# SIGAE — aplicación actual
+
+La aplicación operativa está en `frontend/` (JavaScript, Vite y Tailwind) y `backend/` (PHP MVC/PDO). Los prototipos Figma/React se retiraron.
+
+- Instalación: `npm run install:frontend`. Desarrollo: `npm run dev`; compilación: `npm run build`.
+- API local: `php -S 127.0.0.1:8000 -t backend/public backend/public/index.php`. Configura las conexiones según los archivos `.env.example` existentes.
+- PHP 8.1+ requiere PDO MySQL, mbstring, ZIP, SimpleXML, zlib e iconv; los requisitos están en `backend/composer.json`.
+- Instalación nueva: selecciona una base **vacía** e importa `database/sigae_db_actualizada.sql`; no ejecutarlo sobre la base institucional existente. Incluye los niveles/grados fijos y roles, sin cuentas ni datos personales.
+- Actualización existente: `database/migrations/20261027_simplificacion.sql` contiene los cambios separados, instrucciones y precauciones. Se probó con datos ficticios; no se aplicó sobre `sigae_db`. Requiere también `20261016_asignaciones_finalizacion.sql` si la instalación todavía no tiene esa columna.
+- La nueva versión mantiene consultas compatibles con la base anterior; las funciones que dependen de la estructura nueva requieren activar esa migración. Se conservan cursos/asignaciones/horarios de clase como historial; los permisos docentes dependen únicamente de tutorías vigentes. Las secciones se habilitan por periodo. Discapacidad queda nullable cuando no se conoce.
+- Pruebas actuales: `npm test` crea una base `sigae_test_updates_...` independiente y utiliza datos ficticios. Después inicia la API temporal con `php -S 127.0.0.1:8002 backend/tests/serve-fixture.php` y ejecuta: `node backend/tests/system-updates-http.mjs`. `php backend/tests/migration-updates.php` prueba la migración en otra base independiente. Los scripts históricos de pruebas previos se conservan como referencia de las reglas anteriores; no constituyen la suite actual.
+- Los Excel institucionales en `docs/datos_de_estudiantes/` se leen solo cuando se seleccionan para importar. No forman parte de la aplicación compilada. Los archivos admiten encabezados repetidos por aula y los formatos reales de Primaria/Secundaria. Las discrepancias entre código y DNI se rechazan por fila.
+- Sesiones: se retiró el cierre por inactividad. Se mantiene el límite absoluto previo de ocho horas, pendiente de aprobación para retirarlo.
+- Reportes: administrador consolidado por nivel/aula; auxiliar planilla por estudiante y fecha. Ambos exportan Excel/PDF respetando filtros. El total de registros y el número de estudiantes son medidas diferentes.
+
+---
+
+## Propuesta inicial (contexto histórico)
+
 # Propuesta de proyecto
 
 ## Sistema de Gestión de Asistencia Escolar

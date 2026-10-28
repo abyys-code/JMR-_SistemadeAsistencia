@@ -31,6 +31,24 @@ const saved=await admin.request('/academico/configuracion_horarios','POST',sched
 assert.equal((await admin.request('/academico/configuracion_horarios?id='+saved.data.id,'PUT',{...schedule,hora_entrada:'06:40',revision:saved.data.revision})).status,200);
 assert.equal((await admin.request('/academico/jornada?fecha=incorrecta&nivel_id=1')).status,422);
 console.log('PASS: jornadas, cambios de modalidad, sin clases, horarios y validaciones HTTP.');
+const generationPath='/academico/calendario_escolar/generar';
+assert.equal((await anon.request(generationPath,'POST',{})).status,401);
+for(const client of [aux,teacher])assert.equal((await client.request(generationPath,'POST',{})).status,403);
+assert.equal((await admin.request(generationPath,'POST',{},false)).status,419);
+assert.equal((await admin.request(generationPath,'POST',{})).status,422);
+const newYear=await admin.request('/academico/anios_escolares','POST',{anio:2050,fecha_inicio:'2050-03-01',fecha_fin:'2050-03-07',estado:1});
+assert.equal(newYear.status,201);
+const period={anio_escolar_id:newYear.data.id};
+assert.equal((await admin.request(generationPath,'POST',{...period,fecha_inicio:'2050-03-05',fecha_fin:'2050-03-01'})).status,422);
+const generated=await admin.request(generationPath,'POST',period);assert.equal(generated.status,200);assert.equal(generated.data.creados,7);
+const generatedDays=await admin.request('/academico/calendario_escolar?anio_escolar_id='+period.anio_escolar_id);
+assert.equal(generatedDays.data.items.length,7);
+for(const day of generatedDays.data.items){const dow=new Date(day.fecha+'T12:00:00Z').getUTCDay();assert.equal(day.modalidad,[0,6].includes(dow)?'SIN_CLASES':'PRESENCIAL');}
+const manual=generatedDays.data.items[0];
+assert.equal((await admin.request('/academico/calendario_escolar?id='+manual.id,'PUT',{...manual,modalidad:'VIRTUAL',descripcion:'Cambio manual HTTP'})).status,200);
+const repeated=await admin.request(generationPath,'POST',period);assert.equal(repeated.status,200);assert.equal(repeated.data.creados,0);assert.equal(repeated.data.conservados,7);
+const preserved=await admin.request('/academico/calendario_escolar/detalle?id='+manual.id);assert.equal(preserved.data.modalidad,'VIRTUAL');assert.equal(preserved.data.descripcion,'Cambio manual HTTP');
+console.log('PASS: generación HTTP valida sesión, rol, CSRF, rango, valores predeterminados, repetición y conservación de ediciones.');
 assert.equal((await teacher.request('/dashboard/docente')).status,200);assert.equal((await aux.request('/estudiantes')).status,200);assert.equal((await admin.request('/usuarios')).status,200);assert.equal((await admin.request('/auth/me')).status,200);
 assert.equal((await admin.request('/auth/logout','POST')).status,200);assert.equal((await admin.request('/academico/catalogos')).status,401);
 console.log('PASS: regresión de dashboards, estudiantes, usuarios, persistencia y logout.');
