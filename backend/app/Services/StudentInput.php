@@ -36,6 +36,11 @@ class StudentInput
         if ($data['telefono'] !== null && !preg_match('/^[0-9]{9}$/', $data['telefono'])) throw new HttpException('El teléfono móvil peruano debe tener exactamente nueve dígitos.');
         return $data;
     }
+    public static function validateSex(array $person,?array $existing=null):void
+    {
+        $sex=$person['genero']??null;
+        if($sex!==null&&!in_array($sex,['Masculino','Femenino'],true)&&($existing===null||$sex!==($existing['genero']??null)))throw new HttpException('Selecciona Masculino o Femenino en Sexo.');
+    }
     public static function integral(array $input, bool $create, bool $allowUnenrolled=false): array
     {
         foreach (['estudiante'] as $key) if (!isset($input[$key]) || !is_array($input[$key])) throw new HttpException("Faltan los datos de $key.");

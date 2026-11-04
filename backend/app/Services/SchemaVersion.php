@@ -23,4 +23,9 @@ class SchemaVersion
     {
         if(!self::current($db))throw new \App\Core\HttpException('Esta función requiere activar la migración de la nueva estructura. Solicita al administrador que siga las instrucciones del archivo SQL.',409);
     }
+    public static function accountVersion(PDO $db):bool
+    {
+        $s=$db->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='usuarios' AND COLUMN_NAME='version_acceso'");
+        return (int)$s->fetchColumn()===1;
+    }
 }

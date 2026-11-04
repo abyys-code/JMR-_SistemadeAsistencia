@@ -47,12 +47,12 @@ class StudentImport
             return $rows;
         }finally{$zip->close();}
     }
-    public function run(string $file,Student $model,?array $enrollment=null):array
+    public function run(string $file,Student $model,?array $enrollment=null,bool $preview=true):array
     {
         $rows=$this->rows($file);$columns=[];$grade=null;$section=null;$level=null;$result=['importados'=>0,'errores'=>[],'total'=>0];$seen=[];
-        $catalog=$enrollment?$model->catalog():null;$usesHM=false;foreach($rows as $candidate)if(in_array('H',$candidate['celdas'],true))$usesHM=true;
+        if(!$enrollment || empty($enrollment['anio_escolar_id']))throw new HttpException('Selecciona un año escolar para importar.');$items=[];$catalog=$model->catalog();$years=array_values(array_filter($catalog['anios'],fn($y)=>(int)$y['id']===(int)$enrollment['anio_escolar_id']&&!empty($y['permite_matricula'])));if(count($years)!==1)throw new HttpException('El año seleccionado no admite matrículas.');$usesHM=false;foreach($rows as $candidate)if(in_array('H',$candidate['celdas'],true))$usesHM=true;
         // Repeated classroom headings and separate surname/given-name columns occur in the supplied files.
-        $aliases=['dni'=>['dni','documento','numerodedocumento'],'nombre'=>['apellidosynombres','apellidosnombres','nombrescompletos'],'apellidos'=>['apellidos'],'nombres'=>['nombres'],'sexo'=>['sexo','genero'],'codigo'=>['codigo','codigodeestudiante','codigoestudiante'],'discapacidad'=>['tipodediscapacidad']];
+        $aliases=['dni'=>['dni','documento','numerodedocumento','documentodeidentidad'],'tipo'=>['tipodocumento','tipodedocumento'], 'nivel'=>['nivel','niveleducativo'], 'grado'=>['grado'], 'seccion'=>['seccion'],'nombre'=>['apellidosynombres','apellidosnombres','nombrescompletos'],'apellidos'=>['apellidos'],'nombres'=>['nombres'],'sexo'=>['sexo','genero'],'codigo'=>['codigo','codigodeestudiante','codigoestudiante'],'discapacidad'=>['tipodediscapacidad']];
         foreach($rows as $row){
             $cells=$row['celdas'];$joined=mb_strtoupper(implode(' ',array_filter($cells)));
             if(str_contains($joined,'PRIMARIA') || str_contains(mb_strtoupper($row['hoja']),'PRIMARIA'))$level='Primaria';
@@ -68,31 +68,32 @@ class StudentImport
             try{
                 if($row['formula'])throw new HttpException('La fila contiene fórmulas. Reemplázalas por valores antes de importar.');
                 $get=fn($key)=>isset($columns[$key])?($cells[$columns[$key]]??''):'';$dni=$get('dni');
-                if(!preg_match('/^[0-9]{8}$/',$dni))throw new HttpException('El DNI debe contener ocho dígitos; guarda la columna como texto para conservar ceros iniciales.');
-                if(isset($seen[$dni]))throw new HttpException('DNI repetido dentro del archivo.');$seen[$dni]=true;
-                if($get('codigo')!=='' && $get('codigo')!==$dni)throw new HttpException('El código de estudiante es diferente del DNI. Corrige la discrepancia.');
+                $type=mb_strtoupper(trim($get('tipo')));if($type==='')$type=preg_match('/^[0-9]{8}$/',$dni)?'DNI':'OTRO';if($dni===''||mb_strlen($dni)>20)throw new HttpException('El documento es obligatorio y admite hasta 20 caracteres. Guárdalo como texto.');if($type==='DNI'&&!preg_match('/^[0-9]{8}$/',$dni))throw new HttpException('El DNI debe tener ocho dígitos.');
+                if(isset($seen[$dni]))throw new HttpException('Documento repetido dentro del archivo.');$seen[$dni]=true;
+                if($get('codigo')!=='' && $get('codigo')!==$dni)throw new HttpException('El código de estudiante es diferente del documento. Corrige la discrepancia.');
                 $names=isset($columns['nombre'])?explode(',',$get('nombre')):($get('nombres')===''&&str_contains($get('apellidos'),',')?explode(',',$get('apellidos')):[$get('apellidos'),$get('nombres')]);
                 if(count($names)!==2||trim($names[0])===''||trim($names[1])==='')throw new HttpException('Completa apellidos y nombres; si comparten columna, usa Apellidos, Nombres.');
                 $sex=mb_strtoupper($get('sexo'));$sex=['H'=>'Masculino','M'=>$usesHM?'Femenino':'Masculino','F'=>'Femenino','MASCULINO'=>'Masculino','FEMENINO'=>'Femenino',''=>''][$sex]??null;
                 if($sex===null)throw new HttpException('Sexo inválido: utiliza M/H, F, Masculino o Femenino.');
                 $disability=$get('discapacidad');$knownNone=in_array(mb_strtoupper($disability),['NINGUNA','NO','SIN DISCAPACIDAD'],true);
-                $input=['estudiante'=>['tipo_documento'=>'DNI','numero_documento'=>$dni,'apellidos'=>trim($names[0]),'nombres'=>trim($names[1]),'genero'=>$sex?:null,'tiene_discapacidad'=>$disability===''?null:($knownNone?0:1),'tipo_discapacidad'=>$disability!==''&&!$knownNone?$disability:null]];
+                $input=['estudiante'=>['tipo_documento'=>$type,'numero_documento'=>$dni,'apellidos'=>trim($names[0]),'nombres'=>trim($names[1]),'genero'=>$sex?:null,'tiene_discapacidad'=>$disability===''?null:($knownNone?0:1),'tipo_discapacidad'=>$disability!==''&&!$knownNone?$disability:null]];
                 if($enrollment!==null){
                     $target=$enrollment;
-                    if($grade!==null){
-                        $grades=array_values(array_filter($catalog['grados'],function($g)use($catalog,$grade,$level){$n=array_values(array_filter($catalog['niveles'],fn($n)=>(int)$n['id']===(int)$g['nivel_id']));return (int)$g['nombre']===$grade && (!$level||($n[0]['nombre']??null)===$level);}));
+                    $rowLevel=isset($columns['nivel'])?ucfirst(mb_strtolower($get('nivel'))):$level;$rowGrade=isset($columns['grado'])?null:$grade;$rowSection=isset($columns['seccion'])?null:$section;if($get('grado')!==''){$v=mb_strtoupper($get('grado'));$rowGrade=['PRIMERO'=>1,'SEGUNDO'=>2,'TERCERO'=>3,'CUARTO'=>4,'QUINTO'=>5,'SEXTO'=>6][$v]??(preg_match('/^[1-6](?:º|°)?(?:\s*GRADO)?$/u',$v)?(int)$v:null);}if($get('seccion')!=='')$rowSection=mb_strtoupper($get('seccion'));if(!$rowLevel||!$rowGrade)throw new HttpException('No se identificó el nivel y grado de la fila.');
+                    if($rowGrade!==null){
+                        $grades=array_values(array_filter($catalog['grados'],function($g)use($catalog,$rowGrade,$rowLevel){$n=array_values(array_filter($catalog['niveles'],fn($n)=>(int)$n['id']===(int)$g['nivel_id']));return (int)$g['nombre']===$rowGrade && ($n[0]['nombre']??null)===$rowLevel;}));
                         if(count($grades)!==1)throw new HttpException('No se pudo identificar el grado y nivel del aula del archivo.');
-                        $candidates=array_values(array_filter($catalog['secciones'],fn($s)=>(int)$s['grado_id']===(int)$grades[0]['id'] && ($section===null || mb_strtoupper($s['nombre'])===$section) && count(array_filter($catalog['secciones_periodos'],fn($p)=>(int)$p['seccion_id']===(int)$s['id']&&(int)$p['anio_escolar_id']===(int)$target['anio_escolar_id']&&(int)$p['estado']===1))));
+                        $candidates=array_values(array_filter($catalog['secciones'],fn($s)=>(int)$s['grado_id']===(int)$grades[0]['id'] && ($rowSection===null ? mb_strtoupper($s['nombre'])==='ÚNICA' : mb_strtoupper($s['nombre'])===$rowSection) && count(array_filter($catalog['secciones_periodos'],fn($p)=>(int)$p['seccion_id']===(int)$s['id']&&(int)$p['anio_escolar_id']===(int)$target['anio_escolar_id']&&(int)$p['estado']===1))));
                         if(count($candidates)!==1)throw new HttpException('Configura un aula inequívoca para el grado y sección del archivo en el año seleccionado.');
                         $target+=['grado_id'=>$grades[0]['id'],'nivel_id'=>$grades[0]['nivel_id'],'seccion_id'=>$candidates[0]['id']];
                         $target=array_replace($target,['grado_id'=>$grades[0]['id'],'nivel_id'=>$grades[0]['nivel_id'],'seccion_id'=>$candidates[0]['id']]);
                     }
                     $input['matricula']=$target;
                 }
-                $model->create($input,true);$result['importados']++;
+                $items[]=['fila'=>$row['fila'],'input'=>$input];
             }catch(HttpException $e){$result['errores'][]=['fila'=>$row['fila'],'mensaje'=>$e->getMessage()];}
         }
         if(!$columns)throw new HttpException('No se encontraron encabezados DNI y Apellidos/Nombres en la primera hoja.');
-        return $result;
+        if(!$result['total'])throw new HttpException('No se encontraron estudiantes en el archivo.');if($result['errores'])return $result+['previsualizacion'=>$preview];$batch=$model->importBatch($items,$preview);$result['registros']=array_map(function($item)use($catalog){$p=$item['input']['estudiante'];$m=$item['input']['matricula'];$find=fn($rows,$id)=>array_values(array_filter($rows,fn($row)=>(int)$row['id']===(int)$id))[0]['nombre']??'';return ['fila'=>$item['fila'],'documento'=>$p['numero_documento'],'nombre'=>$p['nombres'].' '.$p['apellidos'],'nivel'=>$find($catalog['niveles'],$m['nivel_id']),'grado'=>$find($catalog['grados'],$m['grado_id']),'seccion'=>$find($catalog['secciones'],$m['seccion_id'])];},$items);return $result+$batch;
     }
 }

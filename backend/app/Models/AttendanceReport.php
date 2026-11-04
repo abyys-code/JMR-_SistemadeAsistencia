@@ -4,6 +4,7 @@ namespace App\Models;
 use App\Core\Database;
 use App\Core\HttpException;
 use App\Services\StudentInput;
+use App\Services\CurrentSchoolYear;
 use PDO;
 
 /** Read-only reporting. All totals and exports are derived from the same filtered rows. */
@@ -12,9 +13,10 @@ class AttendanceReport extends BaseModel
     public const STATES=['PRESENTE','TARDANZA','FALTA','JUSTIFICADO'];
     public function __construct(?PDO $db=null){$this->db=$db??Database::getConnection();}
     private function rows(string $sql,array $params=[]):array{$s=$this->db->prepare($sql);$s->execute($params);return $s->fetchAll();}
-    public function catalog():array{return (new Student($this->db))->catalog()+['estados'=>self::STATES,'fecha_actual'=>date('Y-m-d')];}
+    public function catalog():array{$data=(new Student($this->db))->catalog();$year=CurrentSchoolYear::find($this->db);$data['anio_vigente_id']=$year?(int)$year['id']:null;$data['anios']=$year?[$year]:[];return $data+['estados'=>self::STATES,'fecha_actual'=>date('Y-m-d')];}
     private function filters(array $input):array
     {
+        $input=CurrentSchoolYear::filters($this->db,$input);
         $year=StudentInput::id($input['anio_escolar_id']??null,'año escolar');
         $years=$this->rows('SELECT id,anio,fecha_inicio,fecha_fin,estado FROM anios_escolares WHERE id=?',[$year]);
         if(!$years)throw new HttpException('Año escolar no encontrado.',404);
@@ -26,7 +28,7 @@ class AttendanceReport extends BaseModel
         if($type==='diario'&&$start!==$end)throw new HttpException('El reporte diario requiere una sola fecha.');
         if($type==='mensual'&&substr($start,0,7)!==substr($end,0,7))throw new HttpException('El reporte mensual debe pertenecer a un mismo mes.');
         $result=['anio_escolar_id'=>$year,'fecha_inicio'=>$start,'fecha_fin'=>$end,'tipo'=>$type];$labels=[];
-        foreach(['nivel_id'=>'niveles','grado_id'=>'grados','seccion_id'=>'secciones','estudiante_id'=>'estudiantes'] as $key=>$table){
+        foreach(['nivel_id'=>'niveles','grado_id'=>'grados','seccion_id'=>'secciones'] as $key=>$table){
             $id=isset($input[$key])&&$input[$key]!==''?StudentInput::id($input[$key],$key):null;$result[$key]=$id;
             if($id){$rows=$this->rows('SELECT * FROM '.$table.' WHERE id=?',[$id]);if(!$rows)throw new HttpException('El filtro seleccionado ya no existe.',404);$labels[$key]=$rows[0];}
         }
@@ -38,20 +40,11 @@ class AttendanceReport extends BaseModel
         $state=$input['estado']??'';if(!is_string($state)||($state!==''&&!in_array($state,self::STATES,true)))throw new HttpException('Estado de asistencia inválido.');$result['estado']=$state;$result['q']=StudentInput::text($input,'q',100,false)??'';
         return [$result,$years[0]];
     }
-    public function students(array $input):array
-    {
-        $year=StudentInput::id($input['anio_escolar_id']??null,'año escolar');$params=[$year];$where=' WHERE m.anio_escolar_id=?';
-        foreach(['nivel_id'=>'g.nivel_id','grado_id'=>'s.grado_id','seccion_id'=>'s.id']as$key=>$column)if(!empty($input[$key])){$where.=" AND $column=?";$params[]=StudentInput::id($input[$key],$key);}
-        $q=StudentInput::text($input,'q',100,false);
-        if($q!==null){$q='%'.str_replace(['!','%','_'],['!!','!%','!_'],$q).'%';$where.=" AND (CONCAT(p.apellidos,' ',p.nombres) LIKE ? ESCAPE '!' OR e.codigo_estudiante LIKE ? ESCAPE '!' OR p.numero_documento LIKE ? ESCAPE '!')";array_push($params,$q,$q,$q);}
-        $rows=$this->rows("SELECT e.id,CONCAT(p.apellidos,', ',p.nombres) AS nombre,e.codigo_estudiante FROM matriculas m JOIN estudiantes e ON e.id=m.estudiante_id JOIN personas p ON p.id=e.persona_id JOIN secciones s ON s.id=m.seccion_id JOIN grados g ON g.id=s.grado_id".$where.' ORDER BY p.apellidos,p.nombres,e.id LIMIT 51',$params);
-        return ['items'=>array_slice($rows,0,50),'hay_mas'=>count($rows)>50];
-    }
     public function listing(array $input,string $view='general'):array
     {
         [$filters,$year]=$this->filters($input);$params=[$filters['anio_escolar_id'],$filters['fecha_inicio'],$filters['fecha_fin']];
         $where=' WHERE m.anio_escolar_id=? AND c.fecha BETWEEN ? AND ? AND c.anio_escolar_id=m.anio_escolar_id';
-        foreach(['nivel_id'=>'n.id','grado_id'=>'g.id','seccion_id'=>'s.id','estudiante_id'=>'e.id']as$key=>$column)if($filters[$key]){$where.=" AND $column=?";$params[]=$filters[$key];}
+        foreach(['nivel_id'=>'n.id','grado_id'=>'g.id','seccion_id'=>'s.id']as$key=>$column)if($filters[$key]){$where.=" AND $column=?";$params[]=$filters[$key];}
         if($filters['q']!==''){$search='%'.str_replace(['!','%','_'],['!!','!%','!_'],$filters['q']).'%';$where.=" AND (CONCAT(p.apellidos,' ',p.nombres) LIKE ? ESCAPE '!' OR p.numero_documento LIKE ? ESCAPE '!' OR e.codigo_estudiante LIKE ? ESCAPE '!')";array_push($params,$search,$search,$search);}
         $canonical="CASE UPPER(a.estado) WHEN 'PUNTUAL' THEN 'PRESENTE' WHEN 'AUSENTE' THEN 'FALTA' ELSE UPPER(a.estado) END";
         if($filters['estado']!==''){$where.=" AND $canonical=?";$params[]=$filters['estado'];}
@@ -74,7 +67,7 @@ class AttendanceReport extends BaseModel
         foreach($groups as &$group){$group['estudiantes']=count($group['estudiantes']);$group['porcentaje']=$group['registros']?round(100*($group['estados']['PRESENTE']+$group['estados']['TARDANZA'])/$group['registros'],2):null;}unset($group);ksort($days);
         $calendar=$this->rows('SELECT fecha,modalidad FROM calendario_escolar WHERE anio_escolar_id=? AND fecha BETWEEN ? AND ? ORDER BY fecha',[$filters['anio_escolar_id'],$filters['fecha_inicio'],$filters['fecha_fin']]);
         $rosterParams=[$filters['anio_escolar_id']];$rosterWhere=' WHERE m.anio_escolar_id=?';
-        foreach(['nivel_id'=>'n.id','grado_id'=>'g.id','seccion_id'=>'s.id','estudiante_id'=>'e.id'] as $key=>$column)if($filters[$key]){$rosterWhere.=" AND $column=?";$rosterParams[]=$filters[$key];}
+        foreach(['nivel_id'=>'n.id','grado_id'=>'g.id','seccion_id'=>'s.id'] as $key=>$column)if($filters[$key]){$rosterWhere.=" AND $column=?";$rosterParams[]=$filters[$key];}
         if($filters['q']!==''){$rosterWhere.=" AND (CONCAT(p.apellidos,' ',p.nombres) LIKE ? ESCAPE '!' OR p.numero_documento LIKE ? ESCAPE '!' OR e.codigo_estudiante LIKE ? ESCAPE '!')";array_push($rosterParams,$search,$search,$search);}
         $roster=$this->rows('SELECT e.id AS estudiante_id,m.id AS matricula_id,p.apellidos,p.nombres,p.numero_documento,e.codigo_estudiante,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion,s.id AS seccion_id FROM matriculas m JOIN estudiantes e ON e.id=m.estudiante_id JOIN personas p ON p.id=e.persona_id JOIN secciones s ON s.id=m.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id'.$rosterWhere.' ORDER BY n.nombre,g.nombre,s.nombre,p.apellidos,p.nombres,e.id LIMIT 3001',$rosterParams);
         if(count($roster)>3000)throw new HttpException('Selecciona un nivel o sección: el padrón del reporte supera 3000 estudiantes.');

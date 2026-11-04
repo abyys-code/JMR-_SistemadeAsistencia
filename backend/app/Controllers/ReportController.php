@@ -12,7 +12,6 @@ class ReportController extends BaseController
     {
         $actor=RoleMiddleware::handle(['ADMINISTRADOR','AUXILIAR']);$model=new AttendanceReport();
         if($mode==='catalog')Response::success($model->catalog());
-        if($mode==='students')Response::success($model->students($_GET));
         $report=$model->listing($_GET,$actor['rol']==='ADMINISTRADOR'?'general':'detallado');
         if(in_array($mode,['excel','pdf'],true)){
             if(!is_string($_GET['revision']??null)||!hash_equals($report['revision'],$_GET['revision']))throw new HttpException('Los datos cambiaron. Vuelve a consultar antes de descargar el reporte.',409);

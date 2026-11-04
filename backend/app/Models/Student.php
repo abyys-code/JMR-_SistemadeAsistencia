@@ -55,7 +55,7 @@ class Student extends BaseModel
         $from=' FROM estudiantes e JOIN personas p ON p.id=e.persona_id LEFT JOIN matriculas m ON m.estudiante_id=e.id AND m.anio_escolar_id=? LEFT JOIN secciones s ON s.id=m.seccion_id LEFT JOIN grados g ON g.id=s.grado_id LEFT JOIN niveles n ON n.id=g.nivel_id';
         $total=(int)$this->query('SELECT COUNT(*) AS total'.$from.$where,$params)[0]['total'];
         $offset=($page-1)*20;
-        $rows=$this->query('SELECT e.id,e.codigo_estudiante,e.estado,'.(SchemaVersion::current($this->db)?'e.tiene_discapacidad,e.tipo_discapacidad':'NULL AS tiene_discapacidad,NULL AS tipo_discapacidad').',p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion'.$from.$where.' ORDER BY p.apellidos,p.nombres,e.id LIMIT 20 OFFSET '.$offset,$params);
+        $rows=$this->query('SELECT e.id,e.codigo_estudiante,e.estado,'.(SchemaVersion::current($this->db)?'e.tiene_discapacidad,e.tipo_discapacidad':'NULL AS tiene_discapacidad,NULL AS tipo_discapacidad').',p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion'.$from.$where.' ORDER BY p.apellidos,p.nombres,e.id LIMIT 20 OFFSET '.$offset,$params);
         return ['items'=>$rows,'total'=>$total,'page'=>$page,'page_size'=>20];
     }
     public function detail(int $id): array
@@ -63,7 +63,7 @@ class Student extends BaseModel
         $rows=$this->query('SELECT e.id,e.persona_id,e.codigo_estudiante,e.estado,'.(SchemaVersion::current($this->db)?'e.tiene_discapacidad,e.tipo_discapacidad':'NULL AS tiene_discapacidad,NULL AS tipo_discapacidad').",p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM estudiantes e JOIN personas p ON p.id=e.persona_id WHERE e.id=? AND e.estado<>'ELIMINADO'",[$id]);
         if (!$rows) throw new HttpException('Estudiante no encontrado.',404);
         $detail=['estudiante'=>$rows[0],
-            'apoderados'=>$this->query('SELECT ea.id AS relacion_id,ea.parentesco,ea.es_principal,a.id AS apoderado_id,p.id AS persona_id,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM estudiante_apoderado ea JOIN apoderados a ON a.id=ea.apoderado_id JOIN personas p ON p.id=a.persona_id WHERE ea.estudiante_id=? AND NOT EXISTS (SELECT 1 FROM usuarios u WHERE u.persona_id=p.id AND u.estado=2) AND NOT EXISTS (SELECT 1 FROM estudiantes archived WHERE archived.persona_id=p.id AND archived.estado=\'ELIMINADO\') ORDER BY ea.es_principal DESC,ea.id',[$id]),
+            'apoderados'=>$this->query('SELECT ea.id AS relacion_id,ea.parentesco,ea.es_principal,a.id AS apoderado_id,p.id AS persona_id,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM estudiante_apoderado ea JOIN apoderados a ON a.id=ea.apoderado_id JOIN personas p ON p.id=a.persona_id WHERE ea.estudiante_id=? ORDER BY ea.es_principal DESC,ea.id',[$id]),
             'matriculas'=>$this->query('SELECT m.id,m.anio_escolar_id,m.seccion_id,m.fecha_matricula,m.estado,ae.anio,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM matriculas m JOIN anios_escolares ae ON ae.id=m.anio_escolar_id JOIN secciones s ON s.id=m.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE m.estudiante_id=? ORDER BY ae.anio DESC,m.id',[$id])];
         $detail['revision']=hash('sha256',json_encode($detail));
         return $detail;
@@ -72,22 +72,22 @@ class Student extends BaseModel
     {
         $rows=$this->query('SELECT p.id AS persona_id,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono,a.id AS apoderado_id FROM personas p LEFT JOIN apoderados a ON a.persona_id=p.id WHERE p.numero_documento=?',[$number]);
         if (!$rows) return null;
-        $lock=$this->db->inTransaction() ? ' FOR UPDATE' : '';
-        foreach (["SELECT id FROM estudiantes WHERE persona_id=? AND estado='ELIMINADO'", 'SELECT id FROM usuarios WHERE persona_id=? AND estado=2'] as $sql) {
-            $archived=$this->db->prepare($sql.$lock);
-            $archived->execute([$rows[0]['persona_id']]);
-            if ($archived->fetch()) throw new HttpException('Documento no disponible para operaciones habituales.',409);
-        }
         if (mb_strtolower(trim($rows[0]['tipo_documento']))!==mb_strtolower(trim($type))) throw new HttpException('Ese número ya está registrado con otro tipo de documento. El esquema exige números únicos entre todos los tipos.',409);
         return $rows[0];
     }
-    private function atomic(callable $operation)
+    public function sheet(int $id):array
+    {
+        $data=$this->detail($id);
+        $data['codigos_qr']=$this->query('SELECT id,activo,generado_en FROM codigos_qr WHERE estudiante_id=? ORDER BY id',[$id]);
+        return $data;
+    }
+    private function atomic(callable $operation, bool $dryRun=false)
     {
         // DDL does not specify an engine: refuse writes if local tables cannot roll back.
         $engines=$this->query("SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('personas','estudiantes','apoderados','estudiante_apoderado','matriculas','anios_escolares','secciones','grados','niveles')");
         if (count($engines)!==9 || array_filter($engines,fn($row)=>strtoupper($row['ENGINE'] ?? '')!=='INNODB')) throw new HttpException('El registro requiere tablas InnoDB para garantizar la transacción. Revisa la configuración con el administrador.',503);
         $this->db->beginTransaction();
-        try { $result=$operation(); $this->db->commit(); return $result; }
+        try { $result=$operation(); if($dryRun)$this->db->rollBack();else $this->db->commit(); return $result; }
         catch (\Throwable $error) {
             if ($this->db->inTransaction()) $this->db->rollBack();
             if ($error instanceof PDOException && (($error->errorInfo[0] ?? '')==='23000' || in_array($error->errorInfo[1] ?? 0,[1205,1213],true))) throw new HttpException('Existe un documento, código o relación duplicada, o hubo un cambio simultáneo. Revisa los datos e inténtalo nuevamente.',409);
@@ -96,6 +96,7 @@ class Student extends BaseModel
     }
     private function insertPerson(array $person): int
     {
+        StudentInput::validateSex($person);
         $this->execute('INSERT INTO personas (nombres,apellidos,tipo_documento,numero_documento,genero,correo,telefono) VALUES (?,?,?,?,?,?,?)',array_values($person));
         return (int)$this->db->lastInsertId();
     }
@@ -151,6 +152,35 @@ class Student extends BaseModel
             return $this->detail($studentId);
         });
     }
+    /** Validates the entire batch under locks; preview always rolls back. */
+    public function importBatch(array $items,bool $preview):array
+    {
+        return $this->atomic(function() use($items,$preview) {
+            $errors=[];$actions=[];
+            foreach($items as $item){
+                try{
+                    $data=StudentInput::integral($item['input'],true);$m=$data['matricula'];$this->academic($m);
+                    $person=$this->query('SELECT p.*,e.id AS estudiante_id,e.estado AS estudiante_estado FROM personas p LEFT JOIN estudiantes e ON e.persona_id=p.id WHERE p.numero_documento=? FOR UPDATE',[$data['persona']['numero_documento']]);
+                    if($person){
+                        $p=$person[0];
+                        if(!$p['estudiante_id'] || $p['estudiante_estado']!=='ACTIVO')throw new HttpException('El documento pertenece a otra persona o a un estudiante inactivo; revisa el registro.',409);
+                        if(mb_strtolower($p['tipo_documento'])!==mb_strtolower($data['persona']['tipo_documento']) || mb_strtolower(trim($p['nombres']))!==mb_strtolower($data['persona']['nombres']) || mb_strtolower(trim($p['apellidos']))!==mb_strtolower($data['persona']['apellidos']))throw new HttpException('Los datos de identidad no coinciden con el registro existente; revisa el documento y los nombres.',409);
+                        $id=(int)$p['estudiante_id'];$existing=$this->query('SELECT seccion_id,estado FROM matriculas WHERE estudiante_id=? AND anio_escolar_id=? FOR UPDATE',[$id,$m['anio_escolar_id']]);
+                        if($existing){if((int)$existing[0]['seccion_id']!==(int)$m['seccion_id']||$existing[0]['estado']!=='MATRICULADO')throw new HttpException('Existe una matrícula diferente en este año; revísala antes de importar.',409);$actions[]='existente';continue;}
+                        $action='continuidad';
+                    }else{
+                        if($this->query('SELECT id FROM estudiantes WHERE codigo_estudiante=? FOR UPDATE',[$data['codigo']]))throw new HttpException('El código del estudiante ya existe.',409);
+                        $pid=$this->insertPerson($data['persona']);$this->execute("INSERT INTO estudiantes (persona_id,codigo_estudiante,estado) VALUES (?,?,'ACTIVO')",[$pid,$data['codigo']]);$id=(int)$this->db->lastInsertId();
+                        if(SchemaVersion::current($this->db))$this->execute('UPDATE estudiantes SET tiene_discapacidad=?,tipo_discapacidad=? WHERE id=?',[...array_values($data['discapacidad']),$id]);
+                        $action='nuevo';
+                    }
+                    $this->execute("INSERT INTO matriculas (estudiante_id,seccion_id,anio_escolar_id,estado) VALUES (?,?,?,'MATRICULADO')",[$id,$m['seccion_id'],$m['anio_escolar_id']]);$actions[]=$action;
+                }catch(HttpException $e){$errors[]=['fila'=>$item['fila'],'mensaje'=>$e->getMessage()];}
+            }
+            if($errors)throw new HttpException('La importación contiene conflictos; no se guardaron cambios.',422,['filas'=>$errors]);
+            return ['acciones'=>array_count_values($actions),'total'=>count($items),'previsualizacion'=>$preview];
+        },$preview);
+    }
     private function lockStudent(int $id, string $revision): array
     {
         $rows=$this->query('SELECT id,persona_id,estado FROM estudiantes WHERE id=? FOR UPDATE',[$id]);
@@ -165,7 +195,7 @@ class Student extends BaseModel
     {
         $data=StudentInput::integral($input,false);
         return $this->atomic(function () use ($id,$data) {
-            $current=$this->lockStudent($id,$data['revision']); $personaId=(int)$current['estudiante']['persona_id'];
+            $current=$this->lockStudent($id,$data['revision']); StudentInput::validateSex($data['persona'],$current['estudiante']); $personaId=(int)$current['estudiante']['persona_id'];
             if (count(array_filter($current['apoderados'],fn($guardian)=>(int)$guardian['es_principal']===1))>1) throw new HttpException('Existen varios apoderados principales. Revisa esas relaciones antes de editar; no se eligió uno automáticamente.',409);
             $changed=false;
             foreach ($data['persona'] as $key=>$value) if (($current['estudiante'][$key] ?? null)!==$value) $changed=true;
@@ -204,8 +234,6 @@ class Student extends BaseModel
             if(!$actor || (int)$actor[0]['estado']!==1 || strtoupper($actor[0]['nombre'])!=='ADMINISTRADOR') throw new HttpException('Tu cuenta ya no puede eliminar estudiantes.',403);
             $current=$this->lockStudent($id,$revision);
             $personId=(int)$current['estudiante']['persona_id'];
-            // Shared access accounts require their own last-admin/self protections first.
-            if ($this->query('SELECT id FROM usuarios WHERE persona_id=? AND estado<>2 FOR UPDATE',[$personId])) throw new HttpException('Esta persona tiene una cuenta de acceso. Elimínala desde Usuarios y docentes para conservar las protecciones administrativas.',409);
             $this->execute("UPDATE estudiantes SET estado='ELIMINADO' WHERE id=?",[$id]);
             return ['eliminado'=>true];
         });

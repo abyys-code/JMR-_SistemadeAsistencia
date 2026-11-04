@@ -21,4 +21,8 @@ export const authService = {
     await api.post('/auth/logout'); this.clear();
     window.dispatchEvent(new Event('sigae:logged-out'));
   },
+  async station(unlock=false,password='') {
+    const data=await api.post(unlock?'/auth/qr-unlock':'/auth/qr-station',unlock?{password}:{});
+    currentUser=data.user;api.setCsrfToken(data.csrfToken);return currentUser;
+  },
 };

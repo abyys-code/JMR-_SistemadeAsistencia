@@ -22,9 +22,10 @@ for(const resource of ['niveles','grados','cursos','asignaciones_docentes'])asse
 assert.equal((await aux.request('/usuarios')).status,403);assert.equal((await teacher.request('/academico/catalogos')).status,403);
 assert.equal((await admin.request('/estudiantes/importar','POST',{},false)).status,419);assert.equal((await aux.request('/estudiantes/importar','POST',{})).status,403);assert.equal((await admin.request('/estudiantes/importar','POST',{})).status,422);
 const uploadBytes=await readFile(new URL('../../.temp/system-import.xlsx',import.meta.url));
-async function upload(){const body=new FormData();body.set('archivo',new Blob([uploadBytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'alumnos-ficticios.xlsx');const response=await fetch(base+'/estudiantes/importar',{method:'POST',headers:{Cookie:admin.cookie,'X-CSRF-Token':admin.token},body});return {status:response.status,...await response.json()};}
-const firstUpload=await upload();assert.equal(firstUpload.status,200);assert.equal(firstUpload.data.total,1);assert.equal(firstUpload.data.importados+firstUpload.data.errores.length,1);
-const secondUpload=await upload();assert.equal(secondUpload.status,200);assert.equal(secondUpload.data.importados,0);assert.equal(secondUpload.data.errores.length,1);
+async function upload(mode){const body=new FormData();body.set('anio_escolar_id',fixture.year);body.set('modo',mode);body.set('archivo',new Blob([uploadBytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'alumnos-ficticios.xlsx');const response=await fetch(base+'/estudiantes/importar',{method:'POST',headers:{Cookie:admin.cookie,'X-CSRF-Token':admin.token},body});return {status:response.status,...await response.json()};}
+const preview=await upload('validar');assert.equal(preview.status,200);assert.equal(preview.data.acciones.nuevo,1);
+const firstUpload=await upload('confirmar');assert.equal(firstUpload.status,200);assert.equal(firstUpload.data.acciones.nuevo,1);
+const secondUpload=await upload('confirmar');assert.equal(secondUpload.status,200);assert.equal(secondUpload.data.acciones.existente,1);
 assert.equal((await admin.request('/estudiantes/qr/regenerar?id='+fixture.student,'POST',{})).status,404);
 const qr1=await admin.request('/estudiantes/qr?id='+fixture.student),qr2=await admin.request('/estudiantes/qr?id='+fixture.student);assert.equal(qr1.status,200);assert.equal(qr2.data.token,qr1.data.token);assert.equal(qr2.data.qr.id,qr1.data.qr.id);
 console.log('PASS: carga multipart Excel, resultado por fila, duplicados sin sobrescribir y recuperación del mismo QR.');
@@ -39,6 +40,32 @@ assert.equal((await teacher.request('/reportes?'+query)).status,403);
 const sessionId=admin.cookie.split('=')[1];assert.match(sessionId,/^[a-zA-Z0-9,-]{16,128}$/);const sessionFile=new URL('../../backend/storage/sessions/sess_'+sessionId,import.meta.url);
 const before=await readFile(sessionFile,'utf8');assert.match(before,/last_activity\|i:\d+;/);await writeFile(sessionFile,before.replace(/last_activity\|i:\d+;/,'last_activity|i:'+(Math.floor(Date.now()/1000)-7200)+';'));
 assert.equal((await admin.request('/auth/me')).status,200);
+// A QR station is restricted in the server, and stays usable past the panel lifetime.
+assert.equal((await aux.request('/auth/qr-station','POST',{},false)).status,419);
+assert.equal((await aux.request('/auth/qr-station','POST',{})).status,200);
+assert.equal((await aux.request('/estudiantes')).status,423);
+assert.equal((await aux.request('/dashboard/auxiliar')).status,423);
+assert.equal((await aux.request('/control-qr')).status,200);
+const auxSession=new URL('../../backend/storage/sessions/sess_'+aux.cookie.split('=')[1],import.meta.url);
+const auxStored=await readFile(auxSession,'utf8');
+await writeFile(auxSession,auxStored.replace(/authenticated_at\|i:\d+;/,'authenticated_at|i:'+(Math.floor(Date.now()/1000)-36000)+';'));
+assert.equal((await aux.request('/auth/me')).data.user.qr_locked,true);
+assert.equal((await aux.request('/control-qr')).status,200);
+assert.equal((await aux.request('/auth/qr-unlock','POST',{password:'wrong'})).status,422);
+assert.equal((await aux.request('/estudiantes')).status,423);
+assert.equal((await aux.request('/auth/qr-unlock','POST',{password:fixture.accounts.AUXILIAR.password})).status,200);
+assert.equal((await aux.request('/estudiantes')).status,200);
+assert.equal((await teacher.request('/auth/qr-station','POST',{})).status,403);
+for(const route of ['/usuarios/pdf','/docentes/pdf','/estudiantes/pdf?id='+fixture.student]){
+ const response=await fetch(base+route,{headers:{Cookie:admin.cookie}});assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/application\/pdf/);
+ assert.equal((await aux.request(route)).status,403);assert.equal((await teacher.request(route)).status,403);
+}
+const recovered=await admin.request('/usuarios/persona?tipo_documento=DNI&numero_documento=83000001');assert.equal(recovered.status,200);
+const uid=recovered.data.persona.usuario_id,detail=await admin.request('/usuarios/recuperacion?id='+uid);
+assert.equal((await aux.request('/usuarios/recuperacion?id='+uid)).status,403);
+assert.equal((await admin.request('/usuarios/reactivar?id='+uid,'POST',{},false)).status,419);
+assert.equal(detail.data.usuario.id,uid);
+console.log('PASS: estación QR restringida, continuidad tras diez horas, contraseña y PDFs protegidos por rol.');
 await aux.request('/auth/logout','POST');await teacher.request('/auth/logout','POST');
 assert.equal((await admin.request('/auth/logout','POST')).status,200);assert.equal((await admin.request('/auth/me')).status,401);
 console.log('PASS: reportes por rol, descargas Excel/PDF, revisión de exportación, sesión tras dos horas de inactividad y logout manual.');

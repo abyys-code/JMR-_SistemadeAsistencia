@@ -12,7 +12,6 @@ use App\Controllers\ReportController;
 use App\Middleware\RoleMiddleware;
 $router->get('/api/health', function () { Response::success(['system' => 'SIGAE', 'status' => 'online']); });
 $router->get('/api/reportes/catalogos', function () { (new ReportController())->read('catalog'); });
-$router->get('/api/reportes/estudiantes', function () { (new ReportController())->read('students'); });
 $router->get('/api/reportes', function () { (new ReportController())->read(); });
 $router->get('/api/reportes/pdf', function () { (new ReportController())->read('pdf'); });
 $router->get('/api/reportes/excel', function () { (new ReportController())->read('excel'); });
@@ -20,6 +19,8 @@ $router->get('/health', function () { Response::success(['system' => 'SIGAE', 's
 $router->get('/api/auth/csrf', function () { Response::success(['csrfToken' => Session::token()]); });
 $router->post('/api/auth/login', function () { (new AuthController())->login(); });
 $router->get('/api/auth/me', function () { (new AuthController())->me(); });
+$router->post('/api/auth/qr-station', function () { (new AuthController())->station(); });
+$router->post('/api/auth/qr-unlock', function () { (new AuthController())->station(true); });
 $router->get('/api/asistencias/catalogos', function () { (new AttendanceController())->read(true); });
 $router->get('/api/asistencias', function () { (new AttendanceController())->read(); });
 $router->post('/api/asistencias', function () { (new AttendanceController())->save(); });
@@ -41,7 +42,10 @@ foreach (['secciones','anios_escolares','calendario_escolar','configuracion_hora
 }
 $router->get('/api/academico/jornada', function () { (new AcademicController())->read('calendario_escolar','rules'); });
 $router->get('/api/usuarios/persona', function () { (new UserController())->read('person'); });
+$router->get('/api/usuarios/recuperacion', function () { (new UserController())->read('recover'); });
+$router->post('/api/usuarios/reactivar', function () { (new UserController())->write('reactivate'); });
 foreach (['usuarios'=>false,'docentes'=>true] as $resource=>$teachers) {
+    $router->get('/api/'.$resource.'/pdf', function () use($teachers) { (new UserController())->pdf($teachers); });
     $router->get('/api/'.$resource, function () use($teachers) { (new UserController())->read('list',$teachers); });
     $router->get('/api/'.$resource.'/detalle', function () use($teachers) { (new UserController())->read('detail',$teachers); });
     $router->post('/api/'.$resource, function () use($teachers) { (new UserController())->write('create',$teachers); });
@@ -51,6 +55,7 @@ foreach (['usuarios'=>false,'docentes'=>true] as $resource=>$teachers) {
 }
 $router->get('/api/estudiantes/catalogos', function () { (new StudentController())->read('catalog'); });
 $router->get('/api/estudiantes/detalle', function () { (new StudentController())->read('detail'); });
+$router->get('/api/estudiantes/pdf', function () { (new StudentController())->pdf(); });
 $router->get('/api/estudiantes', function () { (new StudentController())->read('list'); });
 $router->post('/api/estudiantes/importar', function () { (new StudentController())->import(); });
 $router->get('/api/apoderados/buscar', function () { (new StudentController())->guardian(); });

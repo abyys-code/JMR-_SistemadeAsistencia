@@ -1,3 +1,4 @@
+import { sexOptions } from '../../utils/sexField.js';
 import { studentService } from '../../services/studentService.js';
 import { escapeHtml as esc } from '../../utils/escapeHtml.js';
 import { createModal } from '../../components/ui/Modal.js';
@@ -6,6 +7,7 @@ import { esDniValido, esTextoNoVacio } from '../../utils/validators.js';
 const labels = {nombres:'Nombres',apellidos:'Apellidos',tipo_documento:'Tipo de documento',numero_documento:'Número de documento',genero:'Sexo',tiene_discapacidad:'¿Tiene alguna discapacidad?',tipo_discapacidad:'Tipo de discapacidad',correo:'Correo electrónico',telefono:'Teléfono',codigo_estudiante:'Código del estudiante',parentesco:'Parentesco'};
 const limits = {nombres:100,apellidos:100,tipo_documento:20,numero_documento:20,genero:20,correo:100,telefono:20,codigo_estudiante:20,parentesco:50};
 function field(prefix, key, value = '', required = true) {
+  if(key==='genero')return `<div><label class="block text-xs font-medium text-slate-600 mb-2" for="${prefix}-${key}">Sexo (opcional)</label><select class="form-input" id="${prefix}-${key}" name="${prefix}-${key}">${sexOptions(value)}</select></div>`;
   if (key === 'tipo_documento') {
     const types = [['DNI','DNI'],['CE','Documento de identidad extranjero']];
     if (value && !types.some(([code]) => code === value)) types.push([value,value]);

@@ -50,6 +50,31 @@ class ReportPdf
                 $this->text(24,min($this->y+20,550),$summary,8);$this->text(24,min($this->y+34,564),'Totales: '.implode(' | ',array_map(fn($key)=>$key.': '.$matrix['totales'][$key],array_keys($matrix['totales']))),8);
             }
         }
+        return $this->finish();
+    }
+    public function document(string $title,array $sections,bool $landscape=false):string
+    {
+        $this->pages=[];$this->content='';$this->width=$landscape?842:595;$this->height=$landscape?595:842;
+        $heading=function(string $scope)use($title){
+            if($this->content!=='')$this->pages[]=$this->content;$this->content='';
+            $this->text(24,32,'I.E. Juan María Rejas',16,true);$this->text(24,54,$title,12,true);
+            $this->text(24,72,'Generado: '.date('d/m/Y H:i:s').' | '.$scope,9);$this->y=92;
+        };
+        foreach($sections as $section){
+            $widths=$section['widths']??[145,402];$headers=$section['headers']??['Dato','Información'];
+            if($this->content===''||$this->y>$this->height-150)$heading($section['title']);
+            else{$this->y+=22;$this->text(24,$this->y,$section['title'],11,true);$this->y+=12;}
+            $this->row($headers,$widths,true);
+            foreach($section['rows'] as $values){
+                $height=24;foreach($values as $i=>$value){$limit=max(2,(int)floor(($widths[$i]-8)/4.1));$height=max($height,count(explode("\n",wordwrap((string)$value,$limit,"\n",true)))*10+8);}
+                if($this->y+$height>$this->height-40){$heading($section['title'].' (continuación)');$this->row($headers,$widths,true);}
+                $this->row($values,$widths);
+            }
+        }
+        return $this->finish();
+    }
+    private function finish():string
+    {
         if($this->content!=='')$this->pages[]=$this->content;
         $objects=[1=>'<< /Type /Catalog /Pages 2 0 R >>',3=>'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',4=>'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];$kids=[];
         foreach($this->pages as $i=>$stream){$page=5+$i*2;$content=$page+1;$kids[]="$page 0 R";$objects[$page]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '.$this->width.' '.$this->height.'] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '.$content.' 0 R >>';$objects[$content]='<< /Length '.strlen($stream)." >>\nstream\n".$stream."endstream";}

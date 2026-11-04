@@ -4,6 +4,8 @@ use App\Services\SchemaVersion;
 use App\Core\Database;
 use App\Core\HttpException;
 use App\Services\StudentInput;
+use App\Services\CurrentSchoolYear;
+use App\Services\QrCapture;
 use PDO;
 use PDOException;
 
@@ -34,7 +36,7 @@ class Attendance extends BaseModel
         $actor=$this->actor($actorId);$teacher=$actor['rol']==='DOCENTE';
         $sections=$this->rows('SELECT s.id,s.nombre,s.grado_id,g.nombre AS grado,g.nivel_id,n.nombre AS nivel,y.id AS anio_escolar_id FROM secciones s JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN '.SchemaVersion::periods($this->db).' sp ON sp.seccion_id=s.id JOIN anios_escolares y ON y.id=sp.anio_escolar_id'.' WHERE (sp.estado=1 OR y.estado<>1)'.($teacher?' AND '.$this->scope('s.id','y.id'):'').' ORDER BY n.nombre,g.nombre,s.nombre,y.anio DESC',$teacher?[$actorId]:[]);
         $years=$this->rows('SELECT id,anio,fecha_inicio,fecha_fin,estado FROM anios_escolares ORDER BY anio DESC');
-        if($teacher)$years=array_values(array_filter($years,fn($y)=>in_array($y['id'],array_column($sections,'anio_escolar_id'))));
+        if($teacher){$year=CurrentSchoolYear::find($this->db);$years=$year?[$year]:[];$sections=array_values(array_filter($sections,fn($s)=>$year && (int)$s['anio_escolar_id']===(int)$year['id']));}
         $current=array_values(array_filter($years,fn($y)=>(int)$y['estado']===1&&$y['fecha_inicio']<=date('Y-m-d')&&$y['fecha_fin']>=date('Y-m-d')));
         return ['anios'=>$years,'anio_vigente_id'=>count($current)===1?(int)$current[0]['id']:null,'secciones'=>$sections,'estados'=>self::STATES,'fecha_actual'=>date('Y-m-d'),'rol'=>$actor['rol']];
     }
@@ -71,12 +73,13 @@ class Attendance extends BaseModel
         if(!$this->rows('SELECT seccion_id FROM '.SchemaVersion::periods($this->db).' sp WHERE seccion_id=? AND anio_escolar_id=? AND estado=1',[$ctx['seccion']['id'],$ctx['anio']['id']])){$result['motivo']='La sección no está habilitada en este año escolar.';return $result;}
         $result['marcar']=true;$result['justificar']=true;
         $result['contingencia']=$actor['rol']==='AUXILIAR'&&$mode==='PRESENCIAL'&&$level==='secundaria';
-        $result['motivo']=$actor['rol']==='DOCENTE'?'Registra únicamente tus secciones asignadas.':'Registro general de Primaria y Secundaria. En ingreso presencial de Secundaria, la hora determina la puntualidad.';
+        $result['motivo']=$actor['rol']==='DOCENTE'?'Registra únicamente tus secciones asignadas.':'Registro manual por estado. El lector QR calcula la puntualidad automáticamente.';
         return $result;
     }
     public function listing(array $filters,int $actorId):array
     {
-        $actor=$this->actor($actorId);$ctx=$this->context($filters);$this->checkSection($actor,$ctx);
+        $actor=$this->actor($actorId);if($actor['rol']==='DOCENTE')$filters=CurrentSchoolYear::filters($this->db,$filters);$ctx=$this->context($filters);$this->checkSection($actor,$ctx);
+        if($actor['rol']==='DOCENTE'&&($ctx['fecha']<$ctx['anio']['fecha_inicio']||$ctx['fecha']>$ctx['anio']['fecha_fin']))throw new HttpException('La fecha debe pertenecer al año escolar vigente.');
         $params=[$ctx['jornada']['id']??0,$ctx['anio']['id'],$ctx['fecha']];
         $where=" WHERE m.anio_escolar_id=? AND ((m.estado='MATRICULADO' AND e.estado='ACTIVO' AND DATE(m.fecha_matricula)<=?) OR a.id IS NOT NULL)";
         if($ctx['fecha']>=date('Y-m-d')) $where.=" AND e.estado<>'ELIMINADO'";
@@ -93,25 +96,17 @@ class Attendance extends BaseModel
     }
     private function manualState(array $input,array $ctx):array
     {
-        $hour=StudentInput::text($input,'hora_ingreso',8,false);
-        $rules=(new Academic($this->db))->dayRules($ctx['fecha'],(int)$ctx['seccion']['nivel_id']);$schedule=$rules['horario'];
-        if(!$schedule||!$rules['control_ingreso'])throw new HttpException('Configura un único horario presencial válido de Secundaria para esta fecha.',409);
-        if($input['estado']==='FALTA'){
-            if($ctx['fecha']===date('Y-m-d')&&date('H:i:s')<$schedule['hora_cierre_asistencia'])throw new HttpException('Antes del cierre, un estudiante sin registro permanece pendiente.',409);
-            return ['FALTA',null];
-        }
-        if(!is_string($hour)||!preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?$/',$hour))throw new HttpException('Indica una hora de ingreso válida.');
-        if(strlen($hour)===5)$hour.=':00';
-        [$state,$timestamp]=$this->arrival($ctx,$hour);
-        if($input['estado']!==$state)throw new HttpException('Según el horario, esa hora corresponde a '.$state.'.');return [$state,$timestamp];
+        // A manual correction records the selected state; it does not invent an arrival time.
+        return [$input['estado'],null];
     }
     private function arrival(array $ctx,string $hour):array
     {
         $rules=(new Academic($this->db))->dayRules($ctx['fecha'],(int)$ctx['seccion']['nivel_id']);$schedule=$rules['horario'];
         if(!$schedule||!$rules['control_ingreso'])throw new HttpException('Configura un único horario presencial válido de Secundaria para esta fecha.',409);
-        $timestamp=$ctx['fecha'].' '.$hour;
-        if($hour<$schedule['hora_entrada']||$hour>=$schedule['hora_cierre_asistencia']||$timestamp>date('Y-m-d H:i:s'))throw new HttpException('La hora debe estar dentro del ingreso configurado, antes del cierre y no ser futura.');
-        $state=$hour<=$schedule['hora_limite_tolerancia']?'PRESENTE':'TARDANZA';
+        $precise=strlen($hour)===8?$hour.'.000':$hour;
+        $timestamp=$ctx['fecha'].' '.substr($hour,0,8);
+        if($precise<$schedule['hora_entrada'].'.000'||$precise>=$schedule['hora_cierre_asistencia'].'.000'||$timestamp>date('Y-m-d H:i:s'))throw new HttpException('La hora debe estar dentro del ingreso configurado, antes del cierre y no ser futura.');
+        $state=$precise<=$schedule['hora_limite_tolerancia'].'.000'?'PRESENTE':'TARDANZA';
         return [$state,$timestamp];
     }
     private function transaction(int $actorId,callable $operation,bool $qr=false):array
@@ -128,6 +123,7 @@ class Attendance extends BaseModel
         if(!is_array($in['registros']??null)||!array_is_list($in['registros'])||count($in['registros'])<1||count($in['registros'])>200)throw new HttpException('Envía entre 1 y 200 registros seleccionados.');
         $entries=[];foreach($in['registros']as$r){if(!is_array($r))throw new HttpException('Registro inválido.');$id=StudentInput::id($r['matricula_id']??null,'matrícula');if(isset($entries[$id]))throw new HttpException('La solicitud contiene matrículas repetidas.');if(!in_array($r['estado']??null,self::STATES,true))throw new HttpException('Selecciona un estado de asistencia válido.');if(!array_key_exists('revision',$r)||($r['revision']!==null&&(!is_string($r['revision'])||!preg_match('/^[a-f0-9]{64}$/',$r['revision']))))throw new HttpException('Recarga la lista para obtener la versión del registro.');$entries[$id]=$r;}ksort($entries);
         return $this->transaction($actorId,function(array $actor)use($in,$entries,$actorId){
+            if($actor['rol']==='DOCENTE')$in=CurrentSchoolYear::filters($this->db,$in);
             $ctx=$this->context($in,true);$this->checkSection($actor,$ctx);$permissions=$this->permissions($actor,$ctx);
             if(!$permissions['marcar']&&!$permissions['contingencia']&&!$permissions['justificar'])throw new HttpException($permissions['motivo'],403);
             $saved=0;
@@ -138,6 +134,7 @@ class Attendance extends BaseModel
                 $records=$this->rows('SELECT * FROM asistencias WHERE matricula_id=? AND calendario_escolar_id=? FOR UPDATE',[$id,$ctx['jornada']['id']]);$old=$records[0]??null;
                 if(($old&&($entry['revision']===null||!hash_equals($this->revision($old),$entry['revision'])))||(!$old&&$entry['revision']!==null))throw new HttpException('La asistencia cambió o ya fue registrada. Recarga la lista antes de guardar.',409);
                 $previous=$old?self::state($old['estado']):null;$state=$entry['estado'];
+                if($actor['rol']==='DOCENTE'&&$state==='JUSTIFICADO')throw new HttpException('El docente puede marcar presente, tardanza o falta. Las justificaciones existentes se conservan.',403);
                 if($old&&$previous===$state)continue;
                 if($old&&($previous==='JUSTIFICADO'||$this->rows('SELECT id FROM justificaciones WHERE asistencia_id=?',[$old['id']])))throw new HttpException('La asistencia tiene una justificación. Se conserva su historial y no se modifica desde esta lista.',409);
                 if($actor['rol']==='DOCENTE' && !$permissions['marcar'])throw new HttpException('No tienes permiso para registrar esta sección.',403);
@@ -152,9 +149,9 @@ class Attendance extends BaseModel
             return ['guardados'=>$saved];
         });
     }
-    private function qrDay(bool $lock=false):array
+    private function qrDay(bool $lock=false,?string $date=null):array
     {
-        $today=date('Y-m-d');$years=$this->rows('SELECT id FROM anios_escolares WHERE estado=1 AND fecha_inicio<=? AND fecha_fin>=?'.($lock?' FOR UPDATE':''),[$today,$today]);
+        $today=$date??date('Y-m-d');$years=$this->rows('SELECT id FROM anios_escolares WHERE estado=1 AND fecha_inicio<=? AND fecha_fin>=?'.($lock?' FOR UPDATE':''),[$today,$today]);
         if(count($years)!==1)throw new HttpException('No existe un único año escolar activo para la fecha actual.',409);
         $ctx=$this->context(['anio_escolar_id'=>$years[0]['id'],'fecha'=>$today],$lock);
         if(($ctx['jornada']['modalidad']??null)!=='PRESENCIAL')throw new HttpException(($ctx['jornada']['modalidad']??null)==='VIRTUAL'?'Jornada virtual: corresponde registrar por listas docentes.':(($ctx['jornada']['modalidad']??null)==='SIN_CLASES'?'Hoy no hay clases. No se registran ingresos.':'Configura la jornada de hoy en el calendario escolar.'),409);
@@ -163,22 +160,34 @@ class Attendance extends BaseModel
     public function qrStatus(int $actorId):array
     {
         $actor=$this->actor($actorId);if($actor['rol']!=='AUXILIAR')throw new HttpException('No tienes permiso para el control de ingreso.',403);
-        $today=date('Y-m-d');$result=['fecha'=>$today,'hora_servidor'=>date('H:i:s'),'zona_horaria'=>date_default_timezone_get(),'habilitado'=>false,'aviso'=>null,'resumen'=>['ingresos'=>0,'presentes'=>0,'tardanzas'=>0]];
+        $today=date('Y-m-d');$result=['fecha'=>$today,'hora_servidor'=>date('H:i:s'),'servidor_epoch_ms'=>(int)floor(microtime(true)*1000),'zona_horaria'=>date_default_timezone_get(),'habilitado'=>false,'aviso'=>null,'resumen'=>['ingresos'=>0,'presentes'=>0,'tardanzas'=>0]];
         try{$ctx=$this->qrDay();$levels=$this->rows("SELECT id FROM niveles WHERE LOWER(nombre)='secundaria'");if(count($levels)!==1)throw new HttpException('Configura un único nivel Secundaria.',409);$rules=(new Academic($this->db))->dayRules($today,(int)$levels[0]['id']);$schedule=$rules['horario'];$result['horario']=$schedule;$result['habilitado']=$rules['control_ingreso']&&$schedule&&$result['hora_servidor']>=$schedule['hora_entrada']&&$result['hora_servidor']<$schedule['hora_cierre_asistencia'];if(!$result['habilitado'])$result['aviso']=$schedule?'Fuera del horario de ingreso configurado.':$rules['aviso'];$rows=$this->rows("SELECT a.estado,COUNT(*) AS total FROM asistencias a JOIN calendario_escolar c ON c.id=a.calendario_escolar_id WHERE c.id=? AND a.tipo_registro='QR' GROUP BY a.estado",[$ctx['jornada']['id']]);foreach($rows as$row){$result['resumen']['ingresos']+=(int)$row['total'];$state=self::state($row['estado']);if($state==='PRESENTE')$result['resumen']['presentes']+=(int)$row['total'];if($state==='TARDANZA')$result['resumen']['tardanzas']+=(int)$row['total'];}}
         catch(HttpException $e){$result['aviso']=$e->getMessage();}return $result;
     }
-    public function scanQr($token,int $actorId):array
+    public function scanQr($token,int $actorId,array $input=[],?float $received=null):array
     {
-        $digest=StudentQr::digest($token);
-        return $this->transaction($actorId,function(array $actor)use($digest,$actorId){
+        $digest=StudentQr::digest($token);$capture=QrCapture::parse($input,$received);
+        if($capture['id']){
+            $tables=$this->rows("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='operaciones_qr'");
+            if(!$tables||strtoupper($tables[0]['ENGINE'])!=='INNODB')throw new HttpException('Activa la migración de operaciones QR antes de sincronizar lecturas.',409,['codigo'=>'MIGRACION_QR']);
+        }
+        return $this->transaction($actorId,function(array $actor)use($digest,$actorId,$capture){
             if($actor['rol']!=='AUXILIAR')throw new HttpException('No tienes permiso para registrar ingresos QR.',403);
-            $ctx=$this->qrDay(true);
+            if($capture['id']){
+                $saved=$this->rows('SELECT * FROM operaciones_qr WHERE operacion_id=? FOR UPDATE',[$capture['id']]);
+                if($saved){$op=$saved[0];if((int)$op['usuario_id']!==$actorId||!hash_equals($op['codigo_hash'],$digest)||$op['capturado_en']!==$capture['capture']->format('Y-m-d H:i:s.v'))throw new HttpException('El identificador ya pertenece a otra lectura.',409);
+                    return json_decode($op['resultado_json'],true,512,JSON_THROW_ON_ERROR)+['recuperado'=>true];}
+            }
+            QrCapture::validate($capture);
+            $ctx=$this->qrDay(true,$capture['capture']->format('Y-m-d'));
             $codes=$this->rows('SELECT id,estudiante_id,activo FROM codigos_qr WHERE codigo_hash=? FOR UPDATE',[$digest]);
             if(!$codes)throw new HttpException('Código QR inválido o no emitido por SIGACE.',404);
             if((int)$codes[0]['activo']!==1)throw new HttpException('Código QR desactivado. Solicita al administrador el código vigente.',409);
             $studentId=(int)$codes[0]['estudiante_id'];
             $active=$this->rows('SELECT id FROM codigos_qr WHERE estudiante_id=? AND activo=1 FOR UPDATE',[$studentId]);if(count($active)!==1)throw new HttpException('El estudiante tiene una configuración QR ambigua. Requiere revisión administrativa.',409);
-            return $this->registerEntry($studentId,$ctx,$actorId,'QR');
+            $result=$this->registerEntry($studentId,$ctx,$actorId,'QR',$capture['capture']->format('H:i:s.v'));
+            if($capture['id'])$this->run('INSERT INTO operaciones_qr (operacion_id,usuario_id,codigo_hash,capturado_en,recibido_en,asistencia_id,resultado_json) VALUES (?,?,?,?,?,?,?)',[$capture['id'],$actorId,$digest,$capture['capture']->format('Y-m-d H:i:s.v'),$capture['received']->format('Y-m-d H:i:s.v'),$result['asistencia_id'],json_encode($result,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
+            return $result;
         },true);
     }
     public function manualEntry($studentId,int $actorId):array
@@ -199,7 +208,7 @@ class Attendance extends BaseModel
         $items=$this->rows("SELECT e.id,p.nombres,p.apellidos,p.numero_documento,e.codigo_estudiante,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM matriculas m JOIN estudiantes e ON e.id=m.estudiante_id JOIN personas p ON p.id=e.persona_id JOIN secciones s ON s.id=m.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE $where ORDER BY p.apellidos,p.nombres,e.id LIMIT 31",$params);
         return ['items'=>array_slice($items,0,30),'hay_mas'=>count($items)>30];
     }
-    private function registerEntry(int $studentId,array $ctx,int $actorId,string $method):array
+    private function registerEntry(int $studentId,array $ctx,int $actorId,string $method,?string $capturedHour=null):array
     {
             $students=$this->rows('SELECT e.id,e.estado,p.nombres,p.apellidos FROM estudiantes e JOIN personas p ON p.id=e.persona_id WHERE e.id=? FOR UPDATE',[$studentId]);
             if(!$students||$students[0]['estado']!=='ACTIVO')throw new HttpException('El estudiante está inactivo; no se puede registrar el ingreso.',409);
@@ -207,13 +216,13 @@ class Attendance extends BaseModel
             if(count($matriculas)!==1||substr($matriculas[0]['fecha_matricula'],0,10)>$ctx['fecha'])throw new HttpException('El estudiante no tiene una matrícula vigente para hoy.',409);
             $m=$matriculas[0];$ctx=$this->context(['anio_escolar_id'=>$ctx['anio']['id'],'fecha'=>$ctx['fecha'],'seccion_id'=>$m['seccion_id']],true);
             if(mb_strtolower(trim($ctx['seccion']['nivel']))!=='secundaria')throw new HttpException('El ingreso QR corresponde a Secundaria presencial. Primaria registra por listas.',409);
-            $existing=$this->rows('SELECT estado,hora_ingreso,tipo_registro FROM asistencias WHERE matricula_id=? AND calendario_escolar_id=? FOR UPDATE',[$m['id'],$ctx['jornada']['id']]);
+            $existing=$this->rows('SELECT id,estado,hora_ingreso,tipo_registro FROM asistencias WHERE matricula_id=? AND calendario_escolar_id=? FOR UPDATE',[$m['id'],$ctx['jornada']['id']]);
             $student=['id'=>$studentId,'nombre'=>$students[0]['nombres'].' '.$students[0]['apellidos'],'grado'=>$ctx['seccion']['grado'],'seccion'=>$ctx['seccion']['nombre']];
-            if($existing)return ['duplicado'=>true,'estudiante'=>$student,'estado'=>self::state($existing[0]['estado']),'hora_ingreso'=>$existing[0]['hora_ingreso'],'tipo_registro'=>$existing[0]['tipo_registro']];
-            // Misma clasificación y restricciones del ingreso manual; hora exclusivamente del servidor.
-            if($ctx['fecha']!==date('Y-m-d'))throw new HttpException('La fecha cambió durante la lectura. Escanea nuevamente.',409);
-            [$state,$time]=$this->arrival($ctx,date('H:i:s'));
+            if($existing)return ['asistencia_id'=>(int)$existing[0]['id'],'duplicado'=>true,'estudiante'=>$student,'estado'=>self::state($existing[0]['estado']),'hora_ingreso'=>$existing[0]['hora_ingreso'],'tipo_registro'=>$existing[0]['tipo_registro']];
+            // Captura validada para QR; recepción del servidor para ingreso por búsqueda.
+            if($capturedHour===null&&$ctx['fecha']!==date('Y-m-d'))throw new HttpException('La fecha cambió durante la lectura. Escanea nuevamente.',409);
+            [$state,$time]=$this->arrival($ctx,$capturedHour??date('H:i:s'));
             $this->run('INSERT INTO asistencias (matricula_id,calendario_escolar_id,estado,tipo_registro,registrado_por_usuario_id,hora_ingreso,fecha_hora_registro) VALUES (?,?,?,?,?,?,?)',[$m['id'],$ctx['jornada']['id'],$state,$method,$actorId,$time,date('Y-m-d H:i:s')]);
-            return ['duplicado'=>false,'estudiante'=>$student,'estado'=>$state,'hora_ingreso'=>$time,'tipo_registro'=>$method];
+            return ['asistencia_id'=>(int)$this->db->lastInsertId(),'duplicado'=>false,'estudiante'=>$student,'estado'=>$state,'hora_ingreso'=>$time,'tipo_registro'=>$method];
     }
 }

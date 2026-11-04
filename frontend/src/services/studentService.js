@@ -5,6 +5,7 @@ export const studentService = {
   catalog: () => api.get('/estudiantes/catalogos'),
   list: filters => api.get(`/estudiantes?${query(filters)}`),
   detail: id => api.get(`/estudiantes/detalle?${query({id})}`),
+  pdf:id=>api.get(`/estudiantes/pdf?${query({id})}`,{responseType:'blob'}),
   guardian: (type, number) => api.get(`/apoderados/buscar?${query({tipo_documento:type, numero_documento:number})}`),
   create: data => api.post('/estudiantes', data),
   update: (id, data) => api.put(`/estudiantes?${query({id})}`, data),

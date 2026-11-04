@@ -4,6 +4,9 @@ const base = teachers => teachers ? '/docentes' : '/usuarios';
 export const userService = {
   roles: () => api.get('/usuarios/roles'),
   person: (type,document) => api.get(`/usuarios/persona?${query({tipo_documento:type,numero_documento:document})}`),
+  recovery:id=>api.get(`/usuarios/recuperacion?${query({id})}`),
+  pdf:(filters,teachers=false)=>api.get(`${base(teachers)}/pdf?${query(filters)}`,{responseType:'blob'}),
+  reactivate:(id,body)=>api.post(`/usuarios/reactivar?${query({id})}`,body),
   list: (filters,teachers=false) => api.get(`${base(teachers)}?${query(filters)}`),
   detail: (id,teachers=false) => api.get(`${base(teachers)}/detalle?${query({id})}`),
   create: (body,teachers=false) => api.post(base(teachers),body),

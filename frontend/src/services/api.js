@@ -7,25 +7,28 @@ export const api = {
     const headers = { Accept: 'application/json', ...options.headers };
     if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
     if (!['GET', 'HEAD'].includes(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken;
-    let response;
+    let response;const controller=options.timeoutMs?new AbortController():null;
+    const timer=controller?setTimeout(()=>controller.abort(),options.timeoutMs):null;
     try {
-      response = await fetch(`${API_BASE_URL}${endpoint}`, { ...options, method, headers, credentials: 'include', cache: 'no-store' });
+      response = await fetch(`${API_BASE_URL}${endpoint}`, { ...options, signal:options.signal||controller?.signal, method, headers, credentials: 'include', cache: 'no-store' });
     } catch {
-      throw new Error('No se pudo conectar con SIGAE. Reintenta en unos momentos; si el problema continúa, contacta al administrador.');
-    }
+      const error=new Error('No se pudo conectar con SIGAE. La operación puede necesitar confirmación.');error.retryable=true;throw error;
+    }finally{if(timer)clearTimeout(timer);}
     let payload;
     if (response.ok && options.responseType === 'blob') {
       if (!['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/pdf'].some(type=>response.headers.get('Content-Type')?.includes(type))) throw new Error('No se pudo descargar el reporte. Reintenta la descarga.');
       return response.blob();
     }
     try { payload = await response.json(); } catch {
-      throw new Error('No se pudo interpretar la respuesta del sistema. Reintenta; si el problema continúa, contacta al administrador.');
+      const error=new Error('No se pudo interpretar la respuesta del sistema. Reintenta para confirmar la operación.');error.retryable=true;throw error;
     }
     if (!response.ok || !payload.success) {
       const error = new Error(payload.message || `Error HTTP ${response.status}`);
       error.status = response.status;
       error.errors = payload.errors;
+      error.retryable=[408,429,500,502,503,504].includes(response.status);
       if (response.status === 401 && endpoint !== '/auth/login') window.dispatchEvent(new Event('sigae:unauthorized'));
+      if (response.status === 423) window.dispatchEvent(new Event('sigae:station-locked'));
       throw error;
     }
     return payload.data;

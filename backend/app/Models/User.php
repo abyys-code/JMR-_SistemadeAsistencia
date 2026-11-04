@@ -11,7 +11,8 @@ class User extends BaseModel
     public function __construct(?PDO $connection = null) { $this->db = $connection ?? Database::getConnection(); }
     private function find(string $column, $value): ?array
     {
-        $stmt = $this->db->prepare("SELECT u.id, u.password_hash, u.estado, p.nombres, p.apellidos, r.nombre AS rol FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id WHERE u.$column = ? LIMIT 1");
+        $version=SchemaVersion::accountVersion($this->db)?'u.version_acceso':'0 AS version_acceso';
+        $stmt = $this->db->prepare("SELECT u.id, u.password_hash, u.estado, $version, p.nombres, p.apellidos, r.nombre AS rol FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id WHERE u.$column = ? LIMIT 1");
         $stmt->execute([$value]);
         return $stmt->fetch() ?: null;
     }
@@ -27,7 +28,7 @@ class User extends BaseModel
     }
     public static function credentialVersion(array $user): string
     {
-        return hash('sha256',$user['password_hash'].'|'.strtoupper($user['rol']));
+        return hash('sha256',$user['password_hash'].'|'.strtoupper($user['rol']).'|'.($user['version_acceso']??0));
     }
 
     private function rows(string $sql, array $params = []): array
@@ -60,29 +61,23 @@ class User extends BaseModel
         $totals=$this->rows("SELECT COUNT(*) AS total,COALESCE(SUM(u.estado=1),0) AS activos,COALESCE(SUM(UPPER(r.nombre)='DOCENTE'),0) AS docentes FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE u.estado<>2")[0];
         return ['items'=>$items,'total'=>$total,'page'=>$page,'page_size'=>20,'resumen'=>$totals];
     }
-    public function detail(int $id, bool $teachers = false): array
+    public function detail(int $id, bool $teachers = false,bool $archived=false): array
     {
-        $rows=$this->rows('SELECT u.id,u.persona_id,u.rol_id,u.username,u.estado,r.nombre AS rol,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id WHERE u.id=? AND u.estado<>2',[$id]);
+        $rows=$this->rows('SELECT u.id,u.persona_id,u.rol_id,u.username,u.estado,r.nombre AS rol,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id WHERE u.id=?'.($archived?'':' AND u.estado<>2'),[$id]);
         if (!$rows || ($teachers && strtoupper($rows[0]['rol'])!=='DOCENTE')) throw new HttpException('Cuenta no encontrada.',404);
         $data=['usuario'=>$rows[0],
-            'asignaciones'=>$this->rows('SELECT ad.id,ae.anio,c.nombre AS curso,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM asignaciones_docentes ad JOIN cursos c ON c.id=ad.curso_id JOIN secciones s ON s.id=ad.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN anios_escolares ae ON ae.id=ad.anio_escolar_id WHERE ad.usuario_id=? ORDER BY ae.anio DESC,ad.id',[$id]),
+            'asignaciones'=>$this->rows('SELECT ad.id,ad.finalizado_en,ae.anio,c.nombre AS curso,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM asignaciones_docentes ad JOIN cursos c ON c.id=ad.curso_id JOIN secciones s ON s.id=ad.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN anios_escolares ae ON ae.id=ad.anio_escolar_id WHERE ad.usuario_id=? ORDER BY ae.anio DESC,ad.id',[$id]),
             'tutorias'=>$this->rows('SELECT t.id,t.anio_escolar_id,t.seccion_id,'.(SchemaVersion::current($this->db)?'t.finalizado_en':'NULL AS finalizado_en').',ae.anio,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM tutorias t JOIN secciones s ON s.id=t.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN anios_escolares ae ON ae.id=t.anio_escolar_id WHERE t.usuario_id=? ORDER BY ae.anio DESC,t.id',[$id])];
         $data['persona_compartida']=(bool)($this->rows('SELECT id FROM estudiantes WHERE persona_id=?',[$rows[0]['persona_id']]) || $this->rows('SELECT id FROM apoderados WHERE persona_id=?',[$rows[0]['persona_id']]));
         // Opaque revision changes on password replacement without returning the stored hash.
-        $hash=$this->rows('SELECT password_hash FROM usuarios WHERE id=?',[$id])[0]['password_hash'];
-        $data['revision']=hash_hmac('sha256',json_encode($data),$hash);
+        $credential=$this->byId($id);
+        $data['revision']=hash_hmac('sha256',json_encode($data).'|'.$credential['version_acceso'],$credential['password_hash']);
         return $data;
     }
     public function person(string $type, string $document): ?array
     {
-        $rows=$this->rows('SELECT p.id,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono,u.id AS usuario_id FROM personas p LEFT JOIN usuarios u ON u.persona_id=p.id WHERE p.numero_documento=?',[$document]);
+        $rows=$this->rows('SELECT p.id,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,p.correo,p.telefono,u.id AS usuario_id,u.estado AS usuario_estado FROM personas p LEFT JOIN usuarios u ON u.persona_id=p.id WHERE p.numero_documento=?',[$document]);
         if (!$rows) return null;
-        $lock=$this->db->inTransaction() ? ' FOR UPDATE' : '';
-        foreach (["SELECT id FROM estudiantes WHERE persona_id=? AND estado='ELIMINADO'", 'SELECT id FROM usuarios WHERE persona_id=? AND estado=2'] as $sql) {
-            $archived=$this->db->prepare($sql.$lock);
-            $archived->execute([$rows[0]['id']]);
-            if ($archived->fetch()) throw new HttpException('Documento no disponible para operaciones habituales.',409);
-        }
         if (mb_strtolower(trim($rows[0]['tipo_documento']))!==mb_strtolower(trim($type))) throw new HttpException('Ese número ya existe con otro tipo de documento. Revisa la persona registrada.',409);
         return $rows[0];
     }
@@ -162,6 +157,7 @@ class User extends BaseModel
                 $personaId=(int)$existing['id'];
                 if ($this->rows('SELECT id FROM usuarios WHERE persona_id=?',[$personaId])) throw new HttpException('Esta persona ya tiene una cuenta de acceso.',409);
             } else {
+                StudentInput::validateSex($p);
                 $this->execute('INSERT INTO personas (nombres,apellidos,tipo_documento,numero_documento,genero,correo,telefono) VALUES (?,?,?,?,?,?,?)',array_values($p));
                 $personaId=(int)$this->db->lastInsertId();
             }
@@ -175,6 +171,7 @@ class User extends BaseModel
         $data=$this->input($input,false);
         return $this->atomic($actorId,function() use($id,$data,$actorId,$teachers) {
             $current=$this->lockAccount($id,$data['revision'],$teachers);
+            StudentInput::validateSex($data['persona'],$current['usuario']);
             $nextRole=$this->role($data['rol_id'],$teachers);
             $this->protectAdmin($current,$nextRole,(int)$current['usuario']['estado']===1,$actorId);
             if (strtoupper($current['usuario']['rol'])==='DOCENTE' && $nextRole!=='DOCENTE' && ($current['asignaciones'] || $current['tutorias'])) throw new HttpException('Este docente conserva asignaciones o tutorías. No puede cambiar de rol sin revisar esas relaciones.',409);
@@ -198,39 +195,82 @@ class User extends BaseModel
         $user=$this->byId($userId);if(strtoupper($user['rol'])!=='DOCENTE')throw new HttpException('Solo los docentes pueden tener tutoría.');
         $section=empty($input['seccion_id'])?null:StudentInput::id($input['seccion_id'],'sección');
         if($section){
-            $valid=$this->rows("SELECT s.id FROM secciones s JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN secciones_periodos sp ON sp.seccion_id=s.id WHERE s.id=? AND sp.anio_escolar_id=? AND sp.estado=1 AND LOWER(n.nombre)='primaria' FOR UPDATE",[$section,$year]);
-            if(!$valid)throw new HttpException('La tutoría requiere una sección de Primaria habilitada en ese año.');
+            $valid=$this->rows("SELECT s.id,g.nivel_id FROM secciones s JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN secciones_periodos sp ON sp.seccion_id=s.id WHERE s.id=? AND sp.anio_escolar_id=? AND sp.estado=1 AND LOWER(n.nombre) IN ('primaria','secundaria') FOR UPDATE",[$section,$year]);
+            if(!$valid)throw new HttpException('La tutoría requiere una sección de Primaria o Secundaria habilitada en ese año.');
             $other=$this->rows('SELECT usuario_id FROM tutorias WHERE seccion_id=? AND anio_escolar_id=? AND finalizado_en IS NULL FOR UPDATE',[$section,$year]);
             if($other&&(int)$other[0]['usuario_id']!==$userId)throw new HttpException('Esta sección ya tiene tutor. Retira su tutoría antes de reasignarla.',409);
         }
-        $active=$this->rows("SELECT t.id,t.seccion_id FROM tutorias t JOIN secciones s ON s.id=t.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE t.usuario_id=? AND t.anio_escolar_id=? AND t.finalizado_en IS NULL AND LOWER(n.nombre)='primaria' FOR UPDATE",[$userId,$year]);
+        $level=$section?(int)$valid[0]['nivel_id']:StudentInput::id($input['nivel_id']??null,'nivel');
+        if(isset($input['nivel_id'])&&StudentInput::id($input['nivel_id'],'nivel')!==$level)throw new HttpException('La sección no pertenece al nivel de tutoría.');
+        $active=$this->rows("SELECT t.id,t.seccion_id FROM tutorias t JOIN secciones s ON s.id=t.seccion_id JOIN grados g ON g.id=s.grado_id WHERE t.usuario_id=? AND t.anio_escolar_id=? AND t.finalizado_en IS NULL AND g.nivel_id=? FOR UPDATE",[$userId,$year,$level]);
+        if(count($active)>1)throw new HttpException('Este docente tiene varias tutorías en el nivel. Requiere revisión individual para conservar sus asignaciones.',409);
         if(count($active)===1&&(int)$active[0]['seccion_id']===$section)return;
         foreach($active as $row)$this->execute('UPDATE tutorias SET finalizado_en=NOW() WHERE id=?',[$row['id']]);
         if($section)$this->execute('INSERT INTO tutorias (usuario_id,seccion_id,anio_escolar_id) VALUES (?,?,?)',[$userId,$section,$year]);
     }
     public function setState(int $id, array $input, int $actorId, bool $teachers = false): array
     {
+        $this->requireAccountVersion();
         if (!is_bool($input['estado']??null)) throw new HttpException('Indica si la cuenta debe estar habilitada.');
         $revision=StudentInput::text($input,'revision',64);
         return $this->atomic($actorId,function() use($id,$input,$actorId,$teachers,$revision) {
             $current=$this->lockAccount($id,$revision,$teachers);
             $this->protectAdmin($current,strtoupper($current['usuario']['rol']),$input['estado'],$actorId);
-            $this->execute('UPDATE usuarios SET estado=? WHERE id=?',[$input['estado'] ? 1 : 0,$id]);
+            $this->execute('UPDATE usuarios SET estado=?,version_acceso=version_acceso+1 WHERE id=?',[$input['estado'] ? 1 : 0,$id]);
             return $this->detail($id,$teachers);
         });
     }
     public function archive(int $id, array $input, int $actorId, bool $teachers = false): array
     {
-        $engine=$this->rows("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='estudiantes'");
-        if (!$engine || strtoupper($engine[0]['ENGINE'] ?? '')!=='INNODB') throw new HttpException('La eliminación requiere tablas InnoDB.',503);
+        $this->requireAccountVersion();
         $revision=StudentInput::text($input,'revision',64);
         return $this->atomic($actorId,function () use ($id,$revision,$actorId,$teachers) {
             $current=$this->lockAccount($id,$revision,$teachers);
             $this->protectAdmin($current,strtoupper($current['usuario']['rol']),false,$actorId);
-            $this->execute('UPDATE usuarios SET estado=2 WHERE id=?',[$id]);
-            $this->execute("UPDATE estudiantes SET estado='ELIMINADO' WHERE persona_id=?",[$current['usuario']['persona_id']]);
+            $this->execute('UPDATE usuarios SET estado=2,version_acceso=version_acceso+1 WHERE id=?',[$id]);
             return ['eliminado'=>true];
         });
+    }
+
+    public function reactivate(int $id,array $input,int $actorId):array
+    {
+        $this->requireAccountVersion();
+        if(array_key_exists('tutoria',$input))throw new HttpException('Configura la tutoría por separado después de reactivar la cuenta.');
+        $data=$this->input($input,false);
+        if($data['password']===null)throw new HttpException('Establece una nueva contraseña para reactivar e invalidar accesos anteriores.');
+        return $this->atomic($actorId,function()use($id,$data){
+            $rows=$this->rows('SELECT persona_id FROM usuarios WHERE id=? FOR UPDATE',[$id]);if(!$rows)throw new HttpException('Cuenta no encontrada.',404);
+            $this->rows('SELECT id FROM personas WHERE id=? FOR UPDATE',[$rows[0]['persona_id']]);
+            $current=$this->detail($id,false,true);$u=$current['usuario'];
+            if(!hash_equals($current['revision'],$data['revision']))throw new HttpException('La cuenta cambió. Busca nuevamente el documento.',409);
+            if(!in_array((int)$u['estado'],[0,2],true))throw new HttpException('La cuenta ya está habilitada.',409);
+            $role=$this->role($data['rol_id'],false);
+            foreach($data['persona'] as $key=>$value)if(($u[$key]??null)!==$value)throw new HttpException('La reactivación conserva los datos de identidad. Edítalos por separado si corresponde.',409);
+            if($role!=='DOCENTE'&&(array_filter($current['asignaciones'],fn($a)=>$a['finalizado_en']===null)||array_filter($current['tutorias'],fn($t)=>$t['finalizado_en']===null)))throw new HttpException('La cuenta conserva asignaciones docentes vigentes. Revísalas antes de cambiar de rol.',409);
+            $this->execute('UPDATE usuarios SET estado=1,version_acceso=version_acceso+1,username=?,rol_id=?,password_hash=? WHERE id=?',[$data['username'],$data['rol_id'],password_hash($data['password'],PASSWORD_DEFAULT),$id]);
+            return $this->detail($id);
+        });
+    }
+    private function requireAccountVersion():void
+    {
+        if(!SchemaVersion::accountVersion($this->db))throw new HttpException('Activa la migración de sesiones de cuentas para modificar su estado.',409);
+    }
+    public function directory(array $filters,bool $teachers=false):array
+    {
+        $params=[];$where=' WHERE u.estado<>2';
+        if($teachers)$where.=" AND UPPER(r.nombre)='DOCENTE'";
+        if(!empty($filters['rol_id'])){$where.=' AND r.id=?';$params[]=StudentInput::id($filters['rol_id'],'rol');}
+        if(isset($filters['estado'])&&$filters['estado']!==''){
+            if(!in_array($filters['estado'],['0','1'],true))throw new HttpException('Estado de cuenta inválido.');
+            $where.=' AND u.estado=?';$params[]=(int)$filters['estado'];
+        }
+        $q=StudentInput::text($filters,'q',100,false);
+        if($q!==null){$value='%'.str_replace(['!','%','_'],['!!','!%','!_'],$q).'%';$where.=" AND (CONCAT(p.nombres,' ',p.apellidos) LIKE ? ESCAPE '!' OR u.username LIKE ? ESCAPE '!' OR p.numero_documento LIKE ? ESCAPE '!' OR p.correo LIKE ? ESCAPE '!')";array_push($params,$value,$value,$value,$value);}
+        $year=\App\Services\CurrentSchoolYear::find($this->db);$yearId=$year?(int)$year['id']:0;
+        $active=SchemaVersion::current($this->db)?' AND t.finalizado_en IS NULL':'';
+        $rows=$this->rows("SELECT p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.telefono,p.correo,(SELECT GROUP_CONCAT(CONCAT(n.nombre,' / ',g.nombre,' / ',s.nombre) ORDER BY n.nombre,g.nombre,s.nombre SEPARATOR '; ') FROM tutorias t JOIN secciones s ON s.id=t.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE t.usuario_id=u.id AND t.anio_escolar_id=$yearId $active) AS tutoria FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id".$where.' ORDER BY p.apellidos,p.nombres,u.id LIMIT 10001',$params);
+        if(count($rows)>10000)throw new HttpException('Reduce los filtros: el directorio supera 10000 registros.');
+        return $rows;
     }
 
 }

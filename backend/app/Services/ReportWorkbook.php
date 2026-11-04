@@ -29,7 +29,6 @@ class ReportWorkbook
         $f=$r['filtros'];$first=$r['items'][0];
         $scope='Nivel: '.($f['nivel_id']?$first['nivel']:'Todos').' · Grado: '.($f['grado_id']?$first['grado']:'Todos').' · Sección: '.($f['seccion_id']?$first['seccion']:'Todas');
         $criteria='Estado: '.(self::LABELS[$f['estado']]??'Todos').' · Tipo: '.$f['tipo']."\n".$scope;
-        if($f['estudiante_id'])$criteria.="\nEstudiante: ".$first['apellidos'].', '.$first['nombres'];
         return [[$this->cell($title,1)],[$r['institucion']],['Año escolar: '.$r['anio']['anio'].' · Periodo: '.$this->displayDate($f['fecha_inicio']).' al '.$this->displayDate($f['fecha_fin'])],['Generado: '.$this->displayDate($r['generado_en']).' (America/Lima)'],[$this->cell($criteria,8)]];
     }
     public function build(array $r):string

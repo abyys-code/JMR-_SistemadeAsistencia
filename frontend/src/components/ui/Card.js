@@ -4,7 +4,7 @@
 
 export function createCard({ title, subtitle = '', action = '', content = '', className = '' }) {
   return `
-    <div class="bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden ${className}">
+    <div class="bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden min-w-0 ${className}">
       ${(title || action) ? `
         <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>

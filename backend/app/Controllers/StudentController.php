@@ -7,17 +7,21 @@ use App\Middleware\RoleMiddleware;
 
 class StudentController extends BaseController
 {
+    public function pdf():void
+    {
+        RoleMiddleware::handle(['ADMINISTRADOR']);
+        $data=(new Student())->sheet(StudentInput::id($_GET['id']??null,'estudiante'));
+        $bytes=\App\Services\DirectoryPdf::student($data);
+        header('Content-Type: application/pdf');header('Content-Disposition: attachment; filename="ficha-estudiante-'.(int)$data['estudiante']['id'].'.pdf"');header('Content-Length: '.strlen($bytes));echo $bytes;exit;
+    }
     public function import():void
     {
         RoleMiddleware::handle(['ADMINISTRADOR']);
         $file=$_FILES['archivo']??null;
         if(!$file || $file['error']!==UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']) || $file['size']>5000000 || strtolower(pathinfo($file['name'],PATHINFO_EXTENSION))!=='xlsx')throw new \App\Core\HttpException('Selecciona un archivo .xlsx de hasta 5 MB.');
-        $enrollment=null;
-        if(!empty($_POST['anio_escolar_id'])){
-            $enrollment=['anio_escolar_id'=>StudentInput::id($_POST['anio_escolar_id'],'año escolar')];
-            foreach(['nivel_id','grado_id','seccion_id'] as $key)if(!empty($_POST[$key]))$enrollment[$key]=StudentInput::id($_POST[$key],$key);
-        }
-        Response::success((new \App\Services\StudentImport())->run($file['tmp_name'],new Student(),$enrollment),'Importación procesada.');
+        $enrollment=['anio_escolar_id'=>StudentInput::id($_POST['anio_escolar_id']??null,'año escolar')];
+        $mode=$_POST['modo']??'validar';if(!in_array($mode,['validar','confirmar'],true))throw new \App\Core\HttpException('Modo de importación inválido.');
+        Response::success((new \App\Services\StudentImport())->run($file['tmp_name'],new Student(),$enrollment,$mode==='validar'),'Importación procesada.');
     }
     public function read(string $action): void
     {

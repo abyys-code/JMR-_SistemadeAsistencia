@@ -207,6 +207,7 @@ class Academic extends BaseModel
             $name=StudentInput::text($in,'nombre',10);$state=$in['estado']??1;
             if(!in_array($name,['A','B'],true))throw new HttpException('Solo se permiten las secciones A y B.');
             if(!in_array($state,[0,1,'0','1'],true))throw new HttpException('Estado de sección inválido.');
+            if((int)$state===1 && $this->rows("SELECT s.id FROM secciones s JOIN secciones_periodos sp ON sp.seccion_id=s.id WHERE s.grado_id=? AND sp.anio_escolar_id=? AND sp.estado=1 AND s.nombre='Única' FOR UPDATE",[$grade,$yearId]))throw new HttpException('Este grado ya tiene sección única en el periodo.',409);
             if($id){
                 $old=$this->exists('secciones',$id);
                 if((int)$old['grado_id']!==$grade||$old['nombre']!==$name){
@@ -251,7 +252,10 @@ class Academic extends BaseModel
                 $grade=StudentInput::id($entry['id']??null,'grado');if(isset($seen[$grade]))throw new HttpException('Grado repetido.');$seen[$grade]=true;
                 $rows=$this->rows('SELECT g.nombre,n.nombre AS nivel FROM grados g JOIN niveles n ON n.id=g.nivel_id WHERE g.id=?',[$grade]);
                 if(!$rows||!preg_match('/^\s*([1-6])\D/u',$rows[0]['nombre'],$match)||!in_array($rows[0]['nivel'],['Primaria','Secundaria'],true)||(int)$match[1]>($rows[0]['nivel']==='Primaria'?6:5))throw new HttpException('Grado fuera de la estructura institucional.');
-                foreach(['A','B'] as $name){
+                if(!is_bool($entry['Única']??false))throw new HttpException('Estado de sección única inválido.');
+                if(($entry['Única']??false)&&(($entry['A']??false)||($entry['B']??false)))throw new HttpException('La sección única no puede coexistir con secciones A o B en el mismo grado y año.');
+                foreach(['A','B','Única'] as $name){
+                    if($name==='Única'&&!array_key_exists($name,$entry))$entry[$name]=false;
                     if(!is_bool($entry[$name]??null))throw new HttpException('Selecciona el estado de A y B.');$state=(int)$entry[$name];
                     $sections=$this->rows('SELECT id FROM secciones WHERE grado_id=? AND nombre=? FOR UPDATE',[$grade,$name]);
                     if(!$sections&&!$state)continue;

@@ -6,12 +6,12 @@ class Session
     {
         ini_set('session.use_strict_mode', '1');
         ini_set('session.use_only_cookies', '1');
-        // Keep the authenticated session through inactivity, within the existing eight-hour limit.
-        // A private directory prevents other PHP apps from collecting these sessions earlier.
+        // Retain private session files beyond an entire gate shift, including suspended tabs.
+        // Authentication lifetime is enforced separately by AuthMiddleware.
         $directory=dirname(__DIR__,2).'/storage/sessions';
         if(!is_dir($directory)&&!mkdir($directory,0700,true)&&!is_dir($directory))throw new \RuntimeException('Session storage unavailable');
         session_save_path($directory);
-        ini_set('session.gc_maxlifetime','28800');
+        ini_set('session.gc_maxlifetime','604800');
         session_name('SIGAE_SESSION');
         session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'httponly' => true,
             'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || getenv('SESSION_SECURE') === 'true', 'samesite' => 'Lax']);
