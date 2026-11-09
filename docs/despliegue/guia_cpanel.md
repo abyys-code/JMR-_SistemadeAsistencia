@@ -14,7 +14,7 @@
 2. Vite generará la carpeta compilada `frontend/dist/` que contiene:
    - `index.html`
    - Carpeta `assets/` (archivos `.js` y `.css` minificados)
-   - `favicon.svg`
+   - `branding/` (escudo y favicons institucionales)
 3. Gracias a la directiva `base: './'` en `vite.config.js` y al sistema de navegación por **Hash Routing**, estos archivos son completamente autónomos y funcionan sin necesidad de configuraciones especiales en Apache.
 
 ---

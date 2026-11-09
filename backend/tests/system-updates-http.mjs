@@ -10,6 +10,10 @@ class Client{
 }
 const anon=new Client(),admin=new Client(),aux=new Client(),teacher=new Client();
 await admin.login(fixture.accounts.ADMINISTRADOR);await aux.login(fixture.accounts.AUXILIAR);await teacher.login(fixture.accounts.DOCENTE);
+const accessRows=await admin.request('/usuarios?q='+encodeURIComponent(fixture.accounts.ADMINISTRADOR.username));const accessBefore=accessRows.data.items.find(u=>u.username===fixture.accounts.ADMINISTRADOR.username).ultimo_acceso_en;assert.match(accessBefore,/Z$/);
+assert.equal((await admin.request('/auth/login','POST',{username:fixture.accounts.ADMINISTRADOR.username,password:'incorrect-password'})).status,401);
+await admin.request('/auth/me');const accessAfter=await admin.request('/usuarios?q='+encodeURIComponent(fixture.accounts.ADMINISTRADOR.username));assert.equal(accessAfter.data.items.find(u=>u.username===fixture.accounts.ADMINISTRADOR.username).ultimo_acceso_en,accessBefore);
+console.log('PASS: login HTTP registra último acceso; fallo, me y consultas no lo modifican.');
 assert.equal((await admin.request('/control-qr')).status,403);
 assert.equal((await admin.request('/control-qr','POST',{token:'no-autorizado'})).status,403);
 assert.equal((await teacher.request('/control-qr')).status,403);
@@ -37,6 +41,16 @@ for(const [client,view]of [[admin,'general'],[aux,'detallado']]){
  assert.equal((await client.request('/reportes/pdf?'+query+'&revision=invalida')).status,409);
 }
 assert.equal((await teacher.request('/reportes?'+query)).status,403);
+const detailedQuery=new URLSearchParams(query);detailedQuery.set('formato','detallado');
+const adminDetailed=await admin.request('/reportes?'+detailedQuery),auxDetailed=await aux.request('/reportes?'+query);
+assert.equal(adminDetailed.status,200);assert.equal(adminDetailed.data.vista,'detallado');assert.deepEqual(adminDetailed.data.matrices,auxDetailed.data.matrices);assert.deepEqual(adminDetailed.data.resumen,auxDetailed.data.resumen);assert.equal(adminDetailed.data.revision,auxDetailed.data.revision);
+for(const kind of ['pdf','excel']){const response=await fetch(base+'/reportes/'+kind+'?'+detailedQuery+'&revision='+adminDetailed.data.revision,{headers:{Cookie:admin.cookie}});assert.equal(response.status,200);const bytes=new Uint8Array(await response.arrayBuffer());if(kind==='pdf'){const text=new TextDecoder().decode(bytes);assert.ok(text.includes('INFORME DETALLADO DE ASISTENCIA'));assert.ok(text.includes('842 595'));}else assert.equal(new TextDecoder().decode(bytes.slice(0,2)),'PK');}
+const generalRevision=(await admin.request('/reportes?'+query)).data.revision;
+assert.equal((await admin.request('/reportes/pdf?'+detailedQuery+'&revision='+generalRevision)).status,409);
+assert.equal((await admin.request('/reportes?'+query+'&formato=invalido')).status,422);
+assert.equal((await aux.request('/reportes?'+query+'&formato=general')).status,403);
+assert.equal((await teacher.request('/reportes?'+detailedQuery)).status,403);
+console.log('PASS: administrador consulta y descarga el detallado existente, matrices equivalentes al auxiliar, general intacto y revisión vinculada al formato.');
 const sessionId=admin.cookie.split('=')[1];assert.match(sessionId,/^[a-zA-Z0-9,-]{16,128}$/);const sessionFile=new URL('../../backend/storage/sessions/sess_'+sessionId,import.meta.url);
 const before=await readFile(sessionFile,'utf8');assert.match(before,/last_activity\|i:\d+;/);await writeFile(sessionFile,before.replace(/last_activity\|i:\d+;/,'last_activity|i:'+(Math.floor(Date.now()/1000)-7200)+';'));
 assert.equal((await admin.request('/auth/me')).status,200);

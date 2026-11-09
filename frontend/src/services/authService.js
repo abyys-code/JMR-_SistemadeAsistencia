@@ -8,14 +8,14 @@ export const authService = {
   async restore() {
     try {
       const data = await api.get('/auth/me');
-      currentUser = data.user; api.setCsrfToken(data.csrfToken); return currentUser;
+      currentUser = data.user; api.setCsrfToken(data.csrfToken); window.dispatchEvent(new Event('sigae:authenticated')); return currentUser;
     } catch (error) { this.clear(); if (error.status !== 401) throw error; return null; }
   },
   async login(username, password) {
     const token = await api.get('/auth/csrf');
     api.setCsrfToken(token.csrfToken);
     const data = await api.post('/auth/login', { username, password });
-    currentUser = data.user; api.setCsrfToken(data.csrfToken); return currentUser;
+    currentUser = data.user; api.setCsrfToken(data.csrfToken); window.dispatchEvent(new Event('sigae:authenticated')); return currentUser;
   },
   async logout() {
     await api.post('/auth/logout'); this.clear();

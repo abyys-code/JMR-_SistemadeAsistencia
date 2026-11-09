@@ -31,6 +31,7 @@ CREATE TABLE usuarios (
     password_hash VARCHAR(255) NOT NULL,
     estado BOOLEAN DEFAULT TRUE,
     version_acceso INT UNSIGNED NOT NULL DEFAULT 1,
+    ultimo_acceso_en DATETIME NULL DEFAULT NULL,
 
     FOREIGN KEY (persona_id) REFERENCES personas(id),
     FOREIGN KEY (rol_id) REFERENCES roles(id)

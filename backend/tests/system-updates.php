@@ -92,7 +92,11 @@ $passwordBody['password']=$passwordBody['password_confirmation']='Abc123';$users
 $hash=$db->query('SELECT password_hash FROM usuarios WHERE id='.$teacher)->fetchColumn();check(password_verify('Abc123',$hash),'Contraseña de seis caracteres aceptada y almacenada como hash');
 rejects(fn()=>$attendance->qrStatus($admin),403,'Modelo rechaza control QR del administrador');
 (static function(array $context){extract($context);require __DIR__.'/improvements-cases.php';})(get_defined_vars());
+(static function(array $context){extract($context);require __DIR__.'/offline-cases.php';})(get_defined_vars());
+(static function(array $context){extract($context);require __DIR__.'/import-transition-cases.php';})(get_defined_vars());
 $fixture=['database'=>$name,'qr_key'=>$qrKey,'accounts'=>$accounts,'year'=>$year['id'],'primary'=>$primary,'grade'=>$grade,'section'=>$section['id'],'student'=>$second['estudiante']['id']];
+(static function(array $context){extract($context);require __DIR__.'/admin-account-cases.php';})(get_defined_vars());
+(static function(array $context){extract($context);require __DIR__.'/qr-levels-cases.php';})(get_defined_vars());
 if(!is_dir(__DIR__.'/../../.temp'))mkdir(__DIR__.'/../../.temp');file_put_contents(__DIR__.'/../../.temp/system-updates.json',json_encode($fixture));
 foreach($initial as $t=>$count)check((int)$source->query('SELECT COUNT(*) FROM `'.$t.'`')->fetchColumn()===$count,'Base institucional intacta: '.$t);
 echo "Base independiente creada; fixture temporal excluido de Git.\n";

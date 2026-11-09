@@ -1,42 +1,65 @@
-// Minimal OOXML package: editable A4 document, embedded PNGs, no remote resources.
-const encode=new TextEncoder();
-const xml=value=>String(value).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
-function crc32(bytes){let crc=0xffffffff;for(const b of bytes){crc^=b;for(let n=0;n<8;n++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return (crc^0xffffffff)>>>0;}
-export function zipFiles(files){
-  const parts=[],directory=[];let offset=0,size=0;
-  for(const [path,content]of files){const name=encode.encode(path),data=typeof content==='string'?encode.encode(content):content,crc=crc32(data);
-    const header=new Uint8Array(30+name.length),h=new DataView(header.buffer);h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x800,true);h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,name.length,true);header.set(name,30);
-    const entry=new Uint8Array(46+name.length),e=new DataView(entry.buffer);e.setUint32(0,0x02014b50,true);e.setUint16(4,20,true);e.setUint16(6,20,true);e.setUint16(8,0x800,true);e.setUint32(16,crc,true);e.setUint32(20,data.length,true);e.setUint32(24,data.length,true);e.setUint16(28,name.length,true);e.setUint32(42,offset,true);entry.set(name,46);
-    parts.push(header,data);directory.push(entry);offset+=header.length+data.length;size+=entry.length;
-  }
-  const end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,files.length,true);v.setUint16(10,files.length,true);v.setUint32(12,size,true);v.setUint32(16,offset,true);
-  return new Blob([...parts,...directory,end],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+import regularUrl from '../assets/fonts/Carlito-Regular.ttf?url';
+import boldUrl from '../assets/fonts/Carlito-Bold.ttf?url';
+
+let fonts;
+async function loadFonts(){
+  if(!fonts)fonts=Promise.all([regularUrl,boldUrl].map(async url=>{
+    const response=await fetch(url);if(!response.ok)throw new Error('No se pudo cargar la fuente del PDF. Reintenta la descarga.');
+    const bytes=new Uint8Array(await response.arrayBuffer());let binary='';
+    for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    return btoa(binary);
+  })).catch(error=>{fonts=undefined;throw error;});
+  return fonts;
 }
-export function buildQrDocument(students){
+
+// Preserve OOXML dimensions: twips / 20 = points; QR 1440000 EMU = 40 mm.
+export async function buildQrDocument(students){
+  const [{jsPDF},fontData]=await Promise.all([import('jspdf'),loadFonts()]);
+  return composeQrPdf(students,jsPDF,fontData).output('blob');
+}
+
+export function composeQrPdf(students,jsPDF,fontData){
   if(!students.length)throw new Error('No hay códigos QR disponibles para descargar.');
-  const files=[],relations=[];let body='',serial=0;
-  const ordered=[...students].sort((a,b)=>String(a.nivel).localeCompare(String(b.nivel),'es')||String(a.grado).localeCompare(String(b.grado),'es',{numeric:true})||String(a.seccion).localeCompare(String(b.seccion),'es')||a.name.localeCompare(b.name,'es'));
-  const pages=[];for(const item of ordered){const key=[item.anio,item.nivel,item.grado,item.seccion].join(' · ');let page=pages.at(-1);if(!page||page.key!==key||page.items.length===12){page={key,items:[]};pages.push(page);}page.items.push(item);}
-  for(const [pageIndex,page] of pages.entries()){
-    if(pageIndex)body+='<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
-    body+=`<w:p><w:pPr><w:jc w:val="center"/><w:keepNext/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>${xml(page.key)}</w:t></w:r></w:p>`;
-    body+='<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="22"/></w:rPr><w:t>I. E. Juan María Rejas · 42036</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="10500" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders><w:insideH w:val="dashed" w:sz="4" w:color="CBD5E1"/><w:insideV w:val="dashed" w:sz="4" w:color="CBD5E1"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="3500"/><w:gridCol w:w="3500"/><w:gridCol w:w="3500"/></w:tblGrid>';
-    const group=page.items;
-    for(let row=0;row<group.length;row+=3){body+='<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="3100" w:hRule="atLeast"/></w:trPr>';
-      for(let col=0;col<3;col++){
-        const item=group[row+col],index=++serial;
-        body+='<w:tc><w:tcPr><w:tcW w:w="3500" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>';
-        if(item){files.push([`word/media/qr${index}.png`,item.png]);relations.push(`<Relationship Id="qr${index}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/qr${index}.png"/>`);
-          body+=`<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="60"/></w:pPr><w:r><w:drawing><wp:inline><wp:extent cx="1440000" cy="1440000"/><wp:docPr id="${index}" name="QR ${index}" descr="${xml(item.name)}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${index}" name="QR ${index}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="qr${index}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1440000" cy="1440000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="120"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>${xml(item.name)}</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t>${xml(page.key)}</w:t></w:r></w:p>`;
-        }else body+='<w:p/>';
-        body+='</w:tc>';
-      }body+='</w:tr>';
-    }body+='</w:tbl><w:p><w:pPr><w:spacing w:after="0"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr></w:p>';
+  const pdf=new jsPDF({unit:'pt',format:[11906/20,16838/20],orientation:'portrait',compress:true});
+  for(const [i,style]of ['normal','bold'].entries()){
+    pdf.addFileToVFS(`Carlito-${style}.ttf`,fontData[i]);pdf.addFont(`Carlito-${style}.ttf`,'Carlito',style);
   }
-  files.push(['word/document.xml',`<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="680" w:bottom="680" w:left="680" w:right="680"/></w:sectPr></w:body></w:document>`]);
-  files.push(['word/_rels/document.xml.rels',`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relations.join('')}</Relationships>`]);
-  files.push(['_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="document" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>']);
-  files.push(['[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>']);
-  return zipFiles(files);
+  const clean=value=>String(value).normalize('NFC').replace(/[\x00-\x1f\x7f]/g,' ');
+  function text(value,x,y,size=10,style='normal',width=160){
+    pdf.setFont('Carlito',style);pdf.setFontSize(size);
+    const normalized=clean(value);
+    // The embedded font must encode every character: never silently omit names.
+    const map=pdf.getFont().metadata.cmap?.unicode?.codeMap;
+    if(map&&[...normalized].some(c=>c!==' '&&!map[c.codePointAt(0)]))throw new Error('Un nombre contiene caracteres no compatibles con la fuente del PDF.');
+    const lines=pdf.splitTextToSize(normalized,width);
+    pdf.text(lines,x,y,{align:'center',lineHeightFactor:1.15});return lines.length*size*1.15;
+  }
+  const ordered=[...students].sort((a,b)=>String(a.anio).localeCompare(String(b.anio),'es',{numeric:true})||String(a.nivel).localeCompare(String(b.nivel),'es')||String(a.grado).localeCompare(String(b.grado),'es',{numeric:true})||String(a.seccion).localeCompare(String(b.seccion),'es')||a.name.localeCompare(b.name,'es'));
+  const pages=[];
+  for(const item of ordered){const key=[item.anio,item.nivel,item.grado,item.seccion].join(' · ');let page=pages.at(-1);if(!page||page.key!==key||page.items.length===12){page={key,items:[]};pages.push(page);}page.items.push(item);}
+  for(const [index,page]of pages.entries()){
+    if(index)pdf.addPage();
+    text(page.key,297.65,46,11,'bold',527);text('I. E. Juan María Rejas · 42036',297.65,63,11,'bold',527);
+    let top=75;
+    for(let start=0;start<page.items.length;start+=3){
+      const row=page.items.slice(start,start+3);let height=155;
+      // Measure wrapping before drawing so a long name cannot overlap the next row.
+      pdf.setFont('Carlito','normal');pdf.setFontSize(10);
+      for(const item of row){const nameHeight=pdf.splitTextToSize(clean(item.name),160).length*11.5;pdf.setFontSize(8);const keyHeight=pdf.splitTextToSize(clean(page.key),160).length*9.2;pdf.setFontSize(10);height=Math.max(height,113.386+nameHeight+keyHeight+18);}
+      if(top+height>807.9)throw new Error('El contenido de una tarjeta excede el espacio de la página. No se descargó un PDF recortado.');
+      for(const [col,item]of row.entries()){
+        pdf.setFontSize(10);const nh=pdf.splitTextToSize(clean(item.name),160).length*11.5;pdf.setFontSize(8);const kh=pdf.splitTextToSize(clean(page.key),160).length*9.2;
+        const center=34+col*175+87.5;const contentY=top+(height-(113.386+nh+kh+18))/2;
+        pdf.addImage(item.png,'PNG',center-56.693,contentY,113.386,113.386,undefined,'NONE');
+        const nameHeight=text(item.name,center,contentY+129.386,10);
+        text(page.key,center,contentY+129.386+nameHeight+8,8);
+      }
+      pdf.setDrawColor(203,213,225);pdf.setLineWidth(.5);pdf.setLineDashPattern([2,2],0);
+      for(const x of [209,384])pdf.line(x,top,x,top+height);
+      if(start+3<page.items.length)pdf.line(34,top+height,559,top+height);
+      top+=height;
+    }
+  }
+  return pdf;
 }
-export function downloadDocument(blob){const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='QR-estudiantes-activos.docx';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+export function downloadDocument(blob){const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='QR-estudiantes-activos.pdf';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}

@@ -1,0 +1,17 @@
+{
+  "physical_files": 264,
+  "references_checked": 237,
+  "exact": 221,
+  "case_mismatches": 0,
+  "missing": 0,
+  "php_classes": 34,
+  "php_class_mismatches": 0,
+  "dynamic_php_review_required": 19,
+  "php_class_references": 200,
+  "php_class_reference_mismatches": 0
+}
+Lint: 71 PHP backend y 50 JS sin errores; audit-router.php también válido.
+Build: correcto.
+Pruebas npm: correctas en base MySQL aislada.
+Router: dos montajes coinciden y dos montajes reproducen 404.
+Apache/Debian/ext4: no disponibles en este entorno Windows.

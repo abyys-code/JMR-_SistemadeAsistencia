@@ -1,0 +1,2 @@
+import {records,synchronize} from './attendanceOffline.js';
+self.addEventListener('sync',event=>{if(event.tag!=='sigae-attendance')return;event.waitUntil((async()=>{const users=new Set((await records()).filter(r=>r.key.includes(':job:')).map(r=>r.value.user));for(const user of users)await synchronize(user);const pending=(await records()).some(r=>r.key.includes(':job:')&&!r.value.error);if(pending)throw new Error('Quedan asistencias pendientes.');})());});

@@ -294,7 +294,7 @@ class Academic extends BaseModel
         $schedule=$schedules[0];
         if($schedule['hora_entrada']>$schedule['hora_limite_tolerancia']||$schedule['hora_limite_tolerancia']>=$schedule['hora_cierre_asistencia']){$result['aviso']='Horario existente inconsistente.';return $result;}
         $secondary=mb_strtolower(trim($level[0]['nombre']))==='secundaria';
-        $result['horario']=$schedule;$result['control_ingreso']=$secondary;$result['cierre_automatico_configurado']=$secondary;
-        $result['aviso']=$secondary?'Configuración presencial disponible; generación automática aún no implementada.':'Asistencia manual del docente de Primaria.';return $result;
+        $result['horario']=$schedule;$result['control_ingreso']=in_array(mb_strtolower(trim($level[0]['nombre'])),['primaria','secundaria'],true);$result['cierre_automatico_configurado']=$secondary;
+        $result['aviso']=$secondary?'Configuración presencial disponible; generación automática aún no implementada.':'Ingreso QR configurado; se conserva el registro docente de Primaria.';return $result;
     }
 }

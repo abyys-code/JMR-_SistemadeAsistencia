@@ -18,6 +18,16 @@ class User extends BaseModel
     }
     public function byUsername(string $name): ?array { return $this->find('username', $name); }
     public function byId(int $id): ?array { return $this->find('id', $id); }
+    private function hasLastAccess():bool
+    {
+        return (int)$this->db->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='usuarios' AND COLUMN_NAME='ultimo_acceso_en'")->fetchColumn()===1;
+    }
+    public function recordLogin(int $id):void
+    {
+        // Compatibility until the separately approved migration is deployed.
+        if(!$this->hasLastAccess())return;
+        $this->execute('UPDATE usuarios SET ultimo_acceso_en=? WHERE id=?',[gmdate('Y-m-d H:i:s'),$id]);
+    }
     public static function publicData(array $user): array
     {
         return ['id' => (int)$user['id'], 'nombre' => $user['nombres'] . ' ' . $user['apellidos'], 'rol' => strtoupper($user['rol'])];
@@ -57,7 +67,7 @@ class User extends BaseModel
         $page=isset($filters['page']) ? StudentInput::id($filters['page'],'página') : 1;
         $from=' FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id';
         $total=(int)$this->rows('SELECT COUNT(*) AS total'.$from.$where,$params)[0]['total'];
-        $items=$this->rows('SELECT u.id,u.username,u.estado,r.nombre AS rol,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.correo,(SELECT COUNT(*) FROM asignaciones_docentes ad WHERE ad.usuario_id=u.id) AS asignaciones,(SELECT COUNT(*) FROM tutorias t WHERE t.usuario_id=u.id) AS tutorias'.$from.$where.' ORDER BY p.apellidos,p.nombres,u.id LIMIT 20 OFFSET '.(($page-1)*20),$params);
+        $items=$this->rows('SELECT '.($this->hasLastAccess()?"DATE_FORMAT(u.ultimo_acceso_en,'%Y-%m-%dT%H:%i:%sZ')":"NULL").' AS ultimo_acceso_en,u.id,u.username,u.estado,r.nombre AS rol,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.correo,(SELECT COUNT(*) FROM asignaciones_docentes ad WHERE ad.usuario_id=u.id) AS asignaciones,(SELECT COUNT(*) FROM tutorias t WHERE t.usuario_id=u.id) AS tutorias'.$from.$where.' ORDER BY p.apellidos,p.nombres,u.id LIMIT 20 OFFSET '.(($page-1)*20),$params);
         $totals=$this->rows("SELECT COUNT(*) AS total,COALESCE(SUM(u.estado=1),0) AS activos,COALESCE(SUM(UPPER(r.nombre)='DOCENTE'),0) AS docentes FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE u.estado<>2")[0];
         return ['items'=>$items,'total'=>$total,'page'=>$page,'page_size'=>20,'resumen'=>$totals];
     }
@@ -95,6 +105,7 @@ class User extends BaseModel
             $data['password']=$password;
         } else $data['password']=null;
         if (!$create) $data['revision']=StudentInput::text($input,'revision',64);
+        $data['current_password']=$input['current_password']??null;
         return $data;
     }
     private function atomic(int $actorId, callable $operation)
@@ -171,6 +182,12 @@ class User extends BaseModel
         $data=$this->input($input,false);
         return $this->atomic($actorId,function() use($id,$data,$actorId,$teachers) {
             $current=$this->lockAccount($id,$data['revision'],$teachers);
+            if($id===$actorId&&$data['password']!==null){
+                \App\Core\LoginLimiter::attempt('own-password:'.$actorId);
+                $password=$data['current_password']??null;
+                $row=$this->byId($id);
+                if(!is_string($password)||$password===''||strlen($password)>1024||!password_verify($password,$row['password_hash']))throw new HttpException('La contraseña actual no es correcta.',422);
+            }
             StudentInput::validateSex($data['persona'],$current['usuario']);
             $nextRole=$this->role($data['rol_id'],$teachers);
             $this->protectAdmin($current,$nextRole,(int)$current['usuario']['estado']===1,$actorId);

@@ -1,0 +1,607 @@
+[
+  {
+    "file": "backend/bootstrap.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/bin/check-database.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/bin/create-test-user.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/config/database.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/public/index.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/routes/api.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/scripts/init-qr-key.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/scripts/migrate-academic.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/academic-concurrency.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/academic-history.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/academic-mysql.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/admin-account-cases.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/archive-concurrency.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/archive-mysql.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/attendance-concurrency.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/attendance-mysql.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/bulk-qr-cases.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/calendar-generation-mysql.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/calendar-mysql.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/close-fixture.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/import-transition-cases.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/improvements-cases.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/improvements-concurrency.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/improvements-migration.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/migration-updates.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/offline-cases.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/qr-concurrency.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/qr-levels-cases.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/qr-mysql.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/reports-mysql.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/serve-fixture.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/student-worker.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/students-edge.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/students-mysql.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/system-updates.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/users-concurrency.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/tests/users-mysql.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Controllers/AcademicController.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Controllers/AttendanceController.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Controllers/AuthController.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Controllers/BaseController.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Controllers/DashboardController.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Controllers/QrController.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Controllers/ReportController.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Controllers/StudentController.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Controllers/UserController.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Core/Database.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Core/HttpException.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Core/LoginLimiter.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Core/Response.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Core/Router.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Core/Session.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Middleware/AuthMiddleware.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Middleware/RoleMiddleware.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Models/Academic.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Models/Attendance.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Models/AttendanceReport.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Models/BaseModel.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Models/Dashboard.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Models/Student.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Models/StudentQr.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Models/User.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Services/CurrentSchoolYear.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Services/DirectoryPdf.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Services/QrCapture.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Services/ReportMatrix.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Services/ReportPdf.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Services/ReportWorkbook.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Services/SchemaVersion.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Services/StudentImport.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "backend/app/Services/StudentInput.php",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/main.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/router/index.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/router/routes.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/academicService.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/api.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/attendanceOffline.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/attendanceService.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/attendanceSync.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/attendanceWorker.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/authService.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/qrService.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/reportService.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/studentService.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/services/userService.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/attendanceSound.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/constants.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/dateFields.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/download.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/escapeHtml.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/formatDate.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/institution.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/lastAccess.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/qrDocument.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/qrImage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/qrQueue.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/responsiveTables.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/sexField.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/utils/validators.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/assets/icons/index.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/components/layout/Header.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/components/layout/Layout.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/components/layout/Sidebar.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/components/ui/BulkQr.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/components/ui/Card.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/components/ui/Modal.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/components/ui/Notice.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/components/ui/StudentQrSection.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/academico/CalendarioPage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/academico/EstructuraPage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/asistencias/AsistenciasPage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/asistencias/TeacherAttendancePage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/auth/LoginPage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/auth/UnlockPage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/control-qr/ControlQrPage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/dashboard/DashboardPage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/estudiantes/EstudiantesPage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/estudiantes/StudentForm.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/reportes/ReportesPage.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/usuarios/UserForm.js",
+    "ok": true,
+    "errors": ""
+  },
+  {
+    "file": "frontend/src/pages/usuarios/UsuariosPage.js",
+    "ok": true,
+    "errors": ""
+  }
+]

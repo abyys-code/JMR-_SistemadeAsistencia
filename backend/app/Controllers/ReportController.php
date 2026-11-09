@@ -12,7 +12,10 @@ class ReportController extends BaseController
     {
         $actor=RoleMiddleware::handle(['ADMINISTRADOR','AUXILIAR']);$model=new AttendanceReport();
         if($mode==='catalog')Response::success($model->catalog());
-        $report=$model->listing($_GET,$actor['rol']==='ADMINISTRADOR'?'general':'detallado');
+        $view=$_GET['formato']??($actor['rol']==='ADMINISTRADOR'?'general':'detallado');
+        if(!is_string($view)||!in_array($view,['general','detallado'],true))throw new HttpException('Selecciona un formato de reporte válido.',422);
+        if($actor['rol']==='AUXILIAR'&&$view!=='detallado')throw new HttpException('Este perfil utiliza el informe detallado.',403);
+        $report=$model->listing($_GET,$view);
         if(in_array($mode,['excel','pdf'],true)){
             if(!is_string($_GET['revision']??null)||!hash_equals($report['revision'],$_GET['revision']))throw new HttpException('Los datos cambiaron. Vuelve a consultar antes de descargar el reporte.',409);
             if(!$report['items'])throw new HttpException('No hay registros para exportar.',422);

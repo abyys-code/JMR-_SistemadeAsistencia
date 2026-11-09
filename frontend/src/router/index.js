@@ -59,7 +59,7 @@ export class HashRouter {
     } catch (error) {
       if (version === this.version) {
         this.message(view, 'No se pudieron cargar los datos', error.message);
-        const retry = document.createElement('button'); retry.className = 'mt-4 text-[#6356d8] font-semibold'; retry.textContent = 'Reintentar'; retry.onclick = () => this.handleRouting(); view.append(retry);
+        const retry = document.createElement('button'); retry.className = 'mt-4 text-brand font-semibold'; retry.textContent = 'Reintentar'; retry.onclick = () => this.handleRouting(); view.append(retry);
       }
     } finally { if (version === this.version) view.removeAttribute('aria-busy'); }
   }
@@ -67,7 +67,7 @@ export class HashRouter {
     view.replaceChildren(); const section = document.createElement('section'); section.className = 'rounded-xl border border-slate-200 bg-white p-8';
     const heading = document.createElement('h2'); heading.className = 'font-bold text-xl'; heading.textContent = title;
     const paragraph = document.createElement('p'); paragraph.className = 'mt-3 text-slate-500'; paragraph.textContent = message;
-    const link = document.createElement('a'); link.href = homeRoute(authService.getCurrentUser()); link.className = 'block mt-5 text-[#6356d8]'; link.textContent = 'Ir al inicio';
+    const link = document.createElement('a'); link.href = homeRoute(authService.getCurrentUser()); link.className = 'block mt-5 text-brand'; link.textContent = 'Ir al inicio';
     section.append(heading, paragraph, link); view.append(section);
   }
   navigate(path) { location.hash = path; }

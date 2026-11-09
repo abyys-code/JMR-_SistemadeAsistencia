@@ -20,7 +20,7 @@ export const ESTADOS_ASISTENCIA = {
 // Modalidades de la jornada escolar (tabla: calendario_escolar -> campo: modalidad)
 export const MODALIDADES_JORNADA = {
   PRESENCIAL: { label: 'Presencial', code: 'PRESENCIAL', color: 'emerald' },
-  VIRTUAL: { label: 'Virtual', code: 'VIRTUAL', color: 'indigo' },
+  VIRTUAL: { label: 'Virtual', code: 'VIRTUAL', color: 'sky' },
   SIN_CLASES: { label: 'Sin clases', code: 'SIN_CLASES', color: 'slate' },
 };
 
