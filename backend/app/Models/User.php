@@ -52,13 +52,9 @@ class User extends BaseModel
     }
     public function listing(array $filters, bool $teachers = false): array
     {
-        $params=[]; $where=' WHERE u.estado<>2';
+        $params=[]; $where=' WHERE '.$this->stateFilter($filters);
         if ($teachers) $where.=" AND UPPER(r.nombre)='DOCENTE'";
         if (!empty($filters['rol_id'])) { $where.=' AND r.id=?'; $params[]=StudentInput::id($filters['rol_id'],'rol'); }
-        if (isset($filters['estado']) && $filters['estado']!=='') {
-            if (!in_array($filters['estado'],['0','1',0,1],true)) throw new HttpException('Selecciona un estado de cuenta válido.');
-            $where.=' AND u.estado=?'; $params[]=(int)$filters['estado'];
-        }
         if (!empty($filters['q'])) {
             $q=StudentInput::text($filters,'q',100); $q=str_replace(['!','%','_'],['!!','!%','!_'],$q);
             $where.=" AND (CONCAT(p.nombres,' ',p.apellidos) LIKE ? ESCAPE '!' OR u.username LIKE ? ESCAPE '!' OR p.numero_documento LIKE ? ESCAPE '!' OR p.correo LIKE ? ESCAPE '!')";
@@ -67,8 +63,9 @@ class User extends BaseModel
         $page=isset($filters['page']) ? StudentInput::id($filters['page'],'página') : 1;
         $from=' FROM usuarios u JOIN personas p ON p.id=u.persona_id JOIN roles r ON r.id=u.rol_id';
         $total=(int)$this->rows('SELECT COUNT(*) AS total'.$from.$where,$params)[0]['total'];
+        $page=min($page,max(1,(int)ceil($total/20)));
         $items=$this->rows('SELECT '.($this->hasLastAccess()?"DATE_FORMAT(u.ultimo_acceso_en,'%Y-%m-%dT%H:%i:%sZ')":"NULL").' AS ultimo_acceso_en,u.id,u.username,u.estado,r.nombre AS rol,p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.correo,(SELECT COUNT(*) FROM asignaciones_docentes ad WHERE ad.usuario_id=u.id) AS asignaciones,(SELECT COUNT(*) FROM tutorias t WHERE t.usuario_id=u.id) AS tutorias'.$from.$where.' ORDER BY p.apellidos,p.nombres,u.id LIMIT 20 OFFSET '.(($page-1)*20),$params);
-        $totals=$this->rows("SELECT COUNT(*) AS total,COALESCE(SUM(u.estado=1),0) AS activos,COALESCE(SUM(UPPER(r.nombre)='DOCENTE'),0) AS docentes FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE u.estado<>2")[0];
+        $totals=$this->rows("SELECT COUNT(*) AS total,COALESCE(SUM(u.estado=1),0) AS activos,COALESCE(SUM(UPPER(r.nombre)='DOCENTE'),0) AS docentes FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE u.estado IN (0,1,2)")[0];
         return ['items'=>$items,'total'=>$total,'page'=>$page,'page_size'=>20,'resumen'=>$totals];
     }
     public function detail(int $id, bool $teachers = false,bool $archived=false): array
@@ -132,12 +129,12 @@ class User extends BaseModel
         if (!in_array($name,['ADMINISTRADOR','AUXILIAR','DOCENTE'],true) || ($teachers && $name!=='DOCENTE')) throw new HttpException('Selecciona un rol permitido para esta operación.');
         return $name;
     }
-    private function lockAccount(int $id, string $revision, bool $teachers): array
+    private function lockAccount(int $id, string $revision, bool $teachers, bool $archived=false): array
     {
         $rows=$this->rows('SELECT persona_id FROM usuarios WHERE id=? FOR UPDATE',[$id]);
         if (!$rows) throw new HttpException('Cuenta no encontrada.',404);
         $this->rows('SELECT id FROM personas WHERE id=? FOR UPDATE',[$rows[0]['persona_id']]);
-        $data=$this->detail($id,$teachers);
+        $data=$this->detail($id,$teachers,$archived);
         if (!hash_equals($data['revision'],$revision)) throw new HttpException('La cuenta cambió desde que la abriste. Consulta su detalle actualizado antes de guardar.',409);
         return $data;
     }
@@ -268,19 +265,36 @@ class User extends BaseModel
             return $this->detail($id);
         });
     }
+    public function activate(int $id,array $input,int $actorId):array
+    {
+        $this->requireAccountVersion();
+        if(array_diff(array_keys($input),['revision']))throw new HttpException('La activación solo admite la revisión de la cuenta.');
+        $revision=StudentInput::text($input,'revision',64);
+        return $this->atomic($actorId,function()use($id,$revision){
+            $current=$this->lockAccount($id,$revision,false,true);
+            if(!in_array((int)$current['usuario']['estado'],[0,2],true))throw new HttpException('La cuenta ya está habilitada.',409);
+            $this->execute('UPDATE usuarios SET estado=1,version_acceso=version_acceso+1 WHERE id=?',[$id]);
+            return $this->detail($id);
+        });
+    }
+    private function stateFilter(array $filters):string
+    {
+        // Archived accounts remain distinct in storage but can be enabled from the directory.
+        $state=$filters['estado']??'1';
+        if(in_array($state,['1',1],true))return 'u.estado=1';
+        if(in_array($state,['0',0],true))return 'u.estado IN (0,2)';
+        if($state==='')return 'u.estado IN (0,1,2)';
+        throw new HttpException('Selecciona un estado de cuenta válido.');
+    }
     private function requireAccountVersion():void
     {
         if(!SchemaVersion::accountVersion($this->db))throw new HttpException('Activa la migración de sesiones de cuentas para modificar su estado.',409);
     }
     public function directory(array $filters,bool $teachers=false):array
     {
-        $params=[];$where=' WHERE u.estado<>2';
+        $params=[];$where=' WHERE '.$this->stateFilter($filters);
         if($teachers)$where.=" AND UPPER(r.nombre)='DOCENTE'";
         if(!empty($filters['rol_id'])){$where.=' AND r.id=?';$params[]=StudentInput::id($filters['rol_id'],'rol');}
-        if(isset($filters['estado'])&&$filters['estado']!==''){
-            if(!in_array($filters['estado'],['0','1'],true))throw new HttpException('Estado de cuenta inválido.');
-            $where.=' AND u.estado=?';$params[]=(int)$filters['estado'];
-        }
         $q=StudentInput::text($filters,'q',100,false);
         if($q!==null){$value='%'.str_replace(['!','%','_'],['!!','!%','!_'],$q).'%';$where.=" AND (CONCAT(p.nombres,' ',p.apellidos) LIKE ? ESCAPE '!' OR u.username LIKE ? ESCAPE '!' OR p.numero_documento LIKE ? ESCAPE '!' OR p.correo LIKE ? ESCAPE '!')";array_push($params,$value,$value,$value,$value);}
         $year=\App\Services\CurrentSchoolYear::find($this->db);$yearId=$year?(int)$year['id']:0;

@@ -87,6 +87,7 @@ CREATE TABLE estudiantes (
 
 CREATE TABLE apoderados (
     id INT AUTO_INCREMENT PRIMARY KEY,
+    direccion VARCHAR(255) NULL DEFAULT NULL,
     persona_id INT NOT NULL UNIQUE,
 
     FOREIGN KEY (persona_id) REFERENCES personas(id)
@@ -117,7 +118,10 @@ CREATE TABLE matriculas (
     FOREIGN KEY (seccion_id) REFERENCES secciones(id),
     FOREIGN KEY (anio_escolar_id) REFERENCES anios_escolares(id),
 
-    UNIQUE (estudiante_id, anio_escolar_id)
+    fecha_fin DATE NULL DEFAULT NULL,
+    abierta TINYINT GENERATED ALWAYS AS (CASE WHEN fecha_fin IS NULL THEN 1 ELSE NULL END) STORED,
+    UNIQUE KEY vinculacion_abierta (estudiante_id,anio_escolar_id,abierta),
+    CONSTRAINT chk_vinculacion_fechas CHECK (fecha_fin IS NULL OR fecha_fin >= DATE(fecha_matricula))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ==========================================

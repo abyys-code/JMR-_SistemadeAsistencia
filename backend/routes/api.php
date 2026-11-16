@@ -44,6 +44,7 @@ $router->get('/api/academico/jornada', function () { (new AcademicController())-
 $router->get('/api/usuarios/persona', function () { (new UserController())->read('person'); });
 $router->get('/api/usuarios/recuperacion', function () { (new UserController())->read('recover'); });
 $router->post('/api/usuarios/reactivar', function () { (new UserController())->write('reactivate'); });
+$router->post('/api/usuarios/activar', function () { (new UserController())->write('activate'); });
 foreach (['usuarios'=>false,'docentes'=>true] as $resource=>$teachers) {
     $router->get('/api/'.$resource.'/pdf', function () use($teachers) { (new UserController())->pdf($teachers); });
     $router->get('/api/'.$resource, function () use($teachers) { (new UserController())->read('list',$teachers); });

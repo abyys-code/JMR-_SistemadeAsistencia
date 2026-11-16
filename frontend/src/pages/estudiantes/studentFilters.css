@@ -1,0 +1,60 @@
+.student-filter-panel {
+  container: student-filters / inline-size;
+  padding: 14px 16px;
+  border: 1px solid #dfe2ea;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgb(20 43 74 / 4%);
+}
+
+.student-filter-panel #student-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+}
+
+#student-filters > div { min-width: 0; }
+#student-filters label { display: block; font-size: 12px; line-height: 16px; }
+#student-filters .form-input {
+  min-width: 0;
+  height: 44px;
+  margin-top: 5px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background-color: #fff;
+  font-size: 16px;
+}
+#student-filters .form-input:disabled { background-color: #f8fafc; color: #64748b; }
+#student-filters .student-filter-actions { display: flex; gap: 8px; }
+#student-filters .student-filter-actions button {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+
+@container student-filters (min-width: 440px) {
+  .student-filter-panel #student-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #student-filters .student-filter-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  #student-filters .student-filter-actions button { flex: 0 1 auto; }
+}
+
+@container student-filters (min-width: 640px) {
+  .student-filter-panel #student-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+}
+
+@media (min-width: 640px) and (pointer: fine) {
+  #student-filters .form-input { height: 36px; font-size: 13px; }
+  #student-filters .student-filter-actions button { min-height: 36px; font-size: 13px; }
+}
+
+@container student-filters (min-width: 1040px) {
+  .student-filter-panel #student-filters {
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.35fr) repeat(3, minmax(0, 1fr)) minmax(0, 1.15fr) auto;
+    gap: 10px;
+  }
+  #student-filters .student-filter-actions { grid-column: auto; }
+}

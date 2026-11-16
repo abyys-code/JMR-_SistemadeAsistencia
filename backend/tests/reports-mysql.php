@@ -24,7 +24,7 @@ rejects(fn()=>$model->listing([...$base,'fecha_inicio'=>'2026-02-30']),'Fecha in
 rejects(fn()=>$model->listing([...$range,'fecha_inicio'=>$date,'fecha_fin'=>$f['attendance']['virtual']]),'Rango invertido rechazado');
 rejects(fn()=>$model->listing([...$base,'nivel_id'=>$f['attendance']['primary']['level'],'grado_id'=>$f['attendance']['secondary']['grade']]),'Grado de otro nivel rechazado');
 rejects(fn()=>$model->listing([...$base,'grado_id'=>$f['attendance']['primary']['grade'],'seccion_id'=>$f['attendance']['secondary']['section']]),'Sección de otro grado rechazada');
-check($model->listing([...$range,'tipo'=>'bimestral'])['items']===$r['items'],'Bimestre utiliza fechas explícitas sin inventar periodos');
+rejects(fn()=>$model->listing([...$range,'tipo'=>'bimestral']),'Bimestral retirado en backend');
 check($model->listing([...$range,'tipo'=>'mensual'])['items']===$r['items'],'Mensual del mismo mes concilia');
 check($model->listing($base)['revision']===$daily['revision'],'Versión estable sin cambios');
 $db->beginTransaction();try{$id=$daily['items'][0]['id'];$db->prepare('UPDATE asistencias SET estado=? WHERE id=?')->execute(['PUNTUAL',$id]);$changed=$model->listing($base);check($changed['revision']!==$daily['revision'],'Cambios de datos invalidan la exportación anterior');check(in_array('PRESENTE',array_column($changed['items'],'estado'),true),'Estado histórico normalizado sin escritura institucional');}finally{$db->rollBack();}

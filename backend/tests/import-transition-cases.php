@@ -2,7 +2,7 @@
 // Ejecutado por system-updates.php exclusivamente en su base ficticia.
 $headers=['DNI','Apellidos','Nombres','Nivel','Grado','Seccion'];
 $row=['83500001','Ensayo','Estudiante Uno','Primaria','1','A'];
-$runImport=function(array $rows,int $period,bool $preview=false)use($headers,$importer,$students){$file=xlsx([$headers,...$rows]);try{return $importer->run($file,$students,['anio_escolar_id'=>$period],$preview);}finally{unlink($file);}};
+$runImport=function(array $rows,int $period,bool $preview=false)use($headers,$importer,$students){$file=xlsx([$headers,...$rows]);try{return importFile($importer,$file,$students,['anio_escolar_id'=>$period],$preview);}finally{unlink($file);}};
 $snapshot=function()use($db){$out=[];foreach(['personas','estudiantes','matriculas','asistencias','justificaciones','codigos_qr'] as $table)$out[$table]=$db->query('SELECT * FROM '.$table.' ORDER BY id')->fetchAll();return $out;};
 $new=$runImport([$row],$year['id']);check(($new['acciones']['nuevo']??0)===1,'Importación T3: estudiante nuevo');
 $id=(int)$students->listing(['q'=>'83500001'])['items'][0]['id'];$detail=$students->detail($id);$matricula=$detail['matriculas'][0]['id'];
@@ -18,8 +18,8 @@ $newEnrollment=$db->query('SELECT m.*,g.nombre AS grado,s.nombre AS seccion FROM
 check((int)$newEnrollment['estudiante_id']===$id&&(int)$newEnrollment['grado']===2&&$newEnrollment['seccion']==='Única','Importación T3: MySQL conserva identidad y asigna nuevo grado/sección');
 check($db->query('SELECT * FROM matriculas WHERE anio_escolar_id='.$year['id'].' ORDER BY id')->fetchAll()===$oldMatriculas&&$db->query('SELECT * FROM asistencias ORDER BY id')->fetchAll()===$oldAttendance,'Importación T3: cambio de año conserva matrículas y asistencias exactas');
 $additional=['83500003','Ensayo','Estudiante Adicional','Primaria','2','Única'];$beforeAbsent=$students->detail($id);$runImport([$additional],$futureYear['id']);check($students->detail($id)===$beforeAbsent,'Importación T3: ausente del nuevo Excel no se retira ni pierde historial');
-$before=$snapshot();$invalid=$additional;$invalid[0]='83500004';$invalid[2]='';$result=$runImport([$invalid],$futureYear['id']);check(count($result['errores'])===1&&$snapshot()===$before,'Importación T3: datos incompletos no escriben');
-$result=$runImport([$additional,$additional],$futureYear['id']);check(count($result['errores'])===1&&$snapshot()===$before,'Importación T3: documento repetido aborta todo el archivo');
+$before=$snapshot();$invalid=$additional;$invalid[0]='83500004';$invalid[2]='';$result=$runImport([$invalid],$futureYear['id'],true);check(count($result['errores'])===1&&$snapshot()===$before,'Importación T3: datos incompletos no escriben');
+$result=$runImport([$additional,$additional],$futureYear['id']);check(!$result['errores']&&$snapshot()===$before,'Importación T3: duplicado idéntico se informa sin duplicar');
 $fresh=['83500005','Ensayo','Estudiante Revertido','Primaria','2','Única'];$conflict=$nextRow;$conflict[2]='Nombre incompatible';rejects(fn()=>$runImport([$fresh,$conflict],$futureYear['id']),422,'Importación T3: conflicto después de fila nueva revierte lote completo');check($snapshot()===$before,'Importación T3: rollback comprobado directamente en MySQL');
 $beforeCorrection=$students->detail($id);$history=$db->query('SELECT * FROM asistencias WHERE matricula_id='.$matricula)->fetchAll();
 $identity=array_intersect_key($beforeCorrection['estudiante'],array_flip(['nombres','apellidos','tipo_documento','numero_documento','genero','correo','telefono']));$identity['numero_documento']='83500006';

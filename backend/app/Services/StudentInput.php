@@ -44,7 +44,7 @@ class StudentInput
     public static function integral(array $input, bool $create, bool $allowUnenrolled=false): array
     {
         foreach (['estudiante'] as $key) if (!isset($input[$key]) || !is_array($input[$key])) throw new HttpException("Faltan los datos de $key.");
-        $result=['persona'=>self::person($input['estudiante']),'codigo'=>self::text($input['estudiante'],'numero_documento',20),'apoderado'=>null,'parentesco'=>'Apoderado'];
+        $result=['persona'=>self::person($input['estudiante']),'codigo'=>array_key_exists('codigo_estudiante',$input['estudiante'])?self::text($input['estudiante'],'codigo_estudiante',20,false):self::text($input['estudiante'],'numero_documento',20),'apoderado'=>null,'parentesco'=>'Apoderado'];
         if(!empty($input['apoderado'])) {
             if(!is_array($input['apoderado']))throw new HttpException('Datos de apoderado inválidos.');
             $result['apoderado']=self::person($input['apoderado']+['tipo_documento'=>'DNI'],true);
@@ -63,6 +63,7 @@ class StudentInput
             if (isset($input['matricula']['fecha_matricula'])) throw new HttpException('La fecha de matrícula la asigna el servidor al guardar.');
         } elseif(!$create) {
             if (isset($input['matricula'])) throw new HttpException('La edición no permite cambiar matrículas históricas ni crear una nueva.',409);
+            if(isset($input['cambio_seccion'])){if(!is_array($input['cambio_seccion']))throw new HttpException('Cambio de sección inválido.');$result['cambio_seccion']=$input['cambio_seccion'];}
             $result['revision']=self::text($input,'revision',64);
         }
         return $result;

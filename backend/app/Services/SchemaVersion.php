@@ -23,6 +23,15 @@ class SchemaVersion
     {
         if(!self::current($db))throw new \App\Core\HttpException('Esta función requiere activar la migración de la nueva estructura. Solicita al administrador que siga las instrucciones del archivo SQL.',409);
     }
+    public static function history(PDO $db):bool
+    {
+        $s=$db->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='matriculas' AND COLUMN_NAME='fecha_fin'");
+        return (int)$s->fetchColumn()===1;
+    }
+    public static function end(PDO $db,string $alias='m'):string
+    {
+        return self::history($db)?"$alias.fecha_fin":'NULL';
+    }
     public static function accountVersion(PDO $db):bool
     {
         $s=$db->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='usuarios' AND COLUMN_NAME='version_acceso'");

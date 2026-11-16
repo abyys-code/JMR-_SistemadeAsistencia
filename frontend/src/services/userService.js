@@ -7,6 +7,7 @@ export const userService = {
   recovery:id=>api.get(`/usuarios/recuperacion?${query({id})}`),
   pdf:(filters,teachers=false)=>api.get(`${base(teachers)}/pdf?${query(filters)}`,{responseType:'blob'}),
   reactivate:(id,body)=>api.post(`/usuarios/reactivar?${query({id})}`,body),
+  activate:(id,revision)=>api.post(`/usuarios/activar?${query({id})}`,{revision}),
   list: (filters,teachers=false) => api.get(`${base(teachers)}?${query(filters)}`),
   detail: (id,teachers=false) => api.get(`${base(teachers)}/detalle?${query({id})}`),
   create: (body,teachers=false) => api.post(base(teachers),body),

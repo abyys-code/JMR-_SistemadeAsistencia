@@ -17,7 +17,7 @@ export const routes = [
   { path: '#/calendario', title: 'Calendario escolar', icon: 'calendar', roles: ['ADMINISTRADOR'], render: renderCalendarioPage },
   { path: '#/asistencias', title: 'Asistencias', icon: 'clipboard-check', roles: OFFICE, render: renderAsistenciasPage },
   { path: '#/control-qr', title: 'Control de ingreso QR', icon: 'qr-code', roles: ['AUXILIAR'], render: renderControlQrPage, standalone: true },
-  { path: '#/reportes', title: 'Reportes', icon: 'file-spreadsheet', roles: OFFICE, render: renderReportesPage },
+  { path: '#/reportes', title: 'Reportes', icon: 'file-spreadsheet', roles: ALL, render: renderReportesPage },
 ];
 export const DEFAULT_ROUTE = '#/dashboard';
 export const homeRoute = user => user?.rol==='DOCENTE' ? '#/mis-secciones' : DEFAULT_ROUTE;

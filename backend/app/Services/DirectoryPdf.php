@@ -6,6 +6,7 @@ class DirectoryPdf
     private static function person(array $p,bool $student=false):array
     {
         $labels=['nombres'=>'Nombres','apellidos'=>'Apellidos','tipo_documento'=>'Tipo de documento','numero_documento'=>'Número de documento','genero'=>'Sexo','correo'=>'Correo electrónico','telefono'=>'Teléfono'];
+        if(!$student)$labels+=['direccion'=>'Dirección'];
         if($student)$labels+=['codigo_estudiante'=>'Código de estudiante','estado'=>'Estado académico'];
         $rows=[];foreach($labels as $key=>$label)$rows[]=[$label,($p[$key]??null)?:'Sin información'];return $rows;
     }

@@ -29,6 +29,7 @@ class UserController extends BaseController
         $input=$this->getJsonInput(); $model=new User();
         if ($action==='create') Response::success($model->create($input,$actor['id'],$teachers),'Cuenta registrada.',201);
         $id=StudentInput::id($_GET['id']??null,'usuario');
+        if ($action==='activate') Response::success($model->activate($id,$input,$actor['id']),'Cuenta activada. Datos e historial conservados.');
         if ($action==='reactivate') Response::success($model->reactivate($id,$input,$actor['id']),'Cuenta reactivada. Identidad e historial conservados.');
         if ($action==='archive') Response::success($model->archive($id,$input,$actor['id'],$teachers),'Cuenta eliminada de la gestión operativa.');
         $data=$action==='update' ? $model->update($id,$input,$actor['id'],$teachers) : $model->setState($id,$input,$actor['id'],$teachers);

@@ -1,0 +1,14 @@
+#report-filters { display: grid; gap: 14px; }
+#report-filters > .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+#report-filters > .grid > label { min-width: 0; color: #64748b; font-size: 12px; font-weight: 500; }
+#report-filters .form-input { height: 40px; min-width: 0; padding: 0 10px; font-size: 14px; }
+#report-filters > .grid > input[type=hidden] { display: none; }
+#report-filters > .grid > p { grid-column: 1 / -1; margin: 0; padding: 10px 12px; border-radius: 8px; background: #f8fafc; }
+#report-filters > .grid > label:has(input[name=busqueda]) { grid-column: span 2; }
+#report-filters > .flex { align-items: center; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+@media (max-width: 767px) { #report-filters > .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 479px) {
+  #report-filters > .grid { grid-template-columns: minmax(0, 1fr); }
+  #report-filters > .grid > label:has(input[name=busqueda]) { grid-column: auto; }
+  #report-filters > .flex { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+}

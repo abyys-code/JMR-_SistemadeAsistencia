@@ -1,3 +1,4 @@
+import { studentMessage, studentErrorDetails } from '../utils/studentTerminology.js';
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
 let csrfToken = null;
 export const api = {
@@ -23,9 +24,9 @@ export const api = {
       const error=new Error('No se pudo interpretar la respuesta del sistema. Reintenta para confirmar la operación.');error.retryable=true;throw error;
     }
     if (!response.ok || !payload.success) {
-      const error = new Error(payload.message || `Error HTTP ${response.status}`);
+      const error = new Error(studentMessage(payload.message) || `Error HTTP ${response.status}`);
       error.status = response.status;
-      error.errors = payload.errors;
+      error.errors = studentErrorDetails(payload.errors);
       error.retryable=[408,429,500,502,503,504].includes(response.status);
       if (response.status === 401 && endpoint !== '/auth/login') window.dispatchEvent(new Event('sigae:unauthorized'));
       if (response.status === 423) window.dispatchEvent(new Event('sigae:station-locked'));

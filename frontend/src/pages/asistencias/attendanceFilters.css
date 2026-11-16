@@ -1,0 +1,42 @@
+.attendance-filter-panel {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  padding: 12px;
+}
+
+#attendance-filters {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.55fr) minmax(130px, 1.15fr) repeat(4, minmax(105px, .8fr)) minmax(170px, 1.4fr) auto;
+  align-items: end;
+  gap: 10px;
+  min-width: 1020px;
+}
+
+#attendance-filters > label { min-width: 0; font-size: 12px; line-height: 16px; }
+#attendance-filters { color: #64748b; }
+#attendance-filters .form-input {
+  height: 36px;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+#attendance-filters .attendance-filter-actions { display: flex; gap: 7px; }
+#attendance-filters .attendance-filter-actions button {
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+@media (min-width: 1200px) {
+  #attendance-filters { min-width: 0; }
+}
+
+@media (max-width: 639px) {
+  .attendance-filter-panel { padding: 9px; }
+}

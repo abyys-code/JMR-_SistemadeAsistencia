@@ -1,5 +1,6 @@
 import { QrQueue } from '../../utils/qrQueue.js';
-import { enableAttendanceSound,playAttendanceSound,attendanceAudioState,observeAttendanceAudio } from '../../utils/attendanceSound.js';
+import { QrClock } from '../../utils/qrClock.js';
+import { enableAttendanceSound,playAttendanceSound,stopAttendanceSound,attendanceAudioState,observeAttendanceAudio } from '../../utils/attendanceSound.js';
 import { formatearFecha } from '../../utils/formatDate.js';
 import { institutionLogo } from '../../utils/institution.js';
 import { qrService } from '../../services/qrService.js';
@@ -23,11 +24,12 @@ export async function renderControlQrPage(){
   <div class="qr-grid max-w-7xl mx-auto grid md:grid-cols-[1fr_1fr] gap-4">
     <section class="rounded-2xl bg-white border border-slate-200 p-4 flex flex-col items-center"><h1 class="text-xl font-semibold">Escanea el código QR</h1><p class="text-sm text-slate-500 mt-2">Acerca el código a la cámara o utiliza el lector USB.</p><div class="relative w-full qr-camera-frame max-w-64 aspect-square mt-3 bg-navy rounded-2xl overflow-hidden"><video id="qr-video" playsinline muted class="w-full h-full object-cover" aria-label="Cámara de lectura QR"></video><div class="absolute inset-6 rounded-xl border-2 border-white/50 pointer-events-none"></div><div id="qr-camera-hint" class="absolute inset-8 flex items-center justify-center text-center text-sm text-white/70 pointer-events-none">Inicia la cámara para leer un código</div></div><p id="qr-control-state" class="text-xs text-slate-500 mt-3">Cámara detenida</p><div class="flex gap-3 mt-4"><button id="qr-start" class="student-primary">Iniciar cámara</button><button id="qr-stop" class="student-secondary" disabled>Detener cámara</button></div><p id="qr-camera-error" role="alert" class="text-sm text-rose-700 mt-3 text-center max-w-md"></p><form id="qr-reader" class="w-full mt-4"><label for="qr-token" class="block text-sm font-medium mb-2">QR, DNI, nombres o apellidos</label><div class="flex gap-2"><input id="qr-token" name="token" type="text" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="Escanea o escribe para buscar" class="form-input min-w-0 flex-1"><button class="student-primary">Continuar</button></div></form><div id="qr-search-results" class="w-full space-y-2 mt-3" role="status" aria-live="polite"></div></section>
     <aside class="flex flex-col gap-5"><div class="rounded-2xl bg-navy text-white p-6"><p class="text-xs text-slate-300">Hora de la institución · Lima</p><p id="qr-server-time" class="text-3xl font-semibold tabular-nums mt-2" role="timer" aria-live="off"></p><p id="qr-date" class="text-sm text-slate-300 mt-2"></p></div><p id="qr-day" hidden role="status" class="text-sm rounded-xl bg-blue-50 text-blue-900 px-4 py-3">Consultando jornada…</p><div id="qr-stats" class="grid grid-cols-3 gap-3"></div><section id="qr-result" role="status" aria-live="polite" aria-atomic="true" class="bg-white rounded-2xl border border-slate-200 p-6 min-h-40 flex flex-col items-center justify-center text-center"><p class="text-sm text-slate-500">Listo para leer un código</p></section><p id="qr-queue" hidden role="status" class="text-xs text-slate-600"></p></aside></div><dialog id="qr-drawer" class="qr-drawer" aria-labelledby="qr-drawer-title"><div class="flex items-center justify-between gap-3 border-b border-slate-200 p-4"><h2 id="qr-drawer-title" class="font-semibold">Incidencias de lectura</h2><button id="qr-incidents-close" type="button" class="student-secondary" aria-label="Cerrar incidencias">✕</button></div><div id="qr-incidents" class="space-y-3 p-4 overflow-y-auto min-h-0 flex-1"></div></dialog>`;
-  let clockEpoch=Date.now(),clockStarted=performance.now(),clockWall=Date.now(),clockReady=false;
-  const serverNow=()=>clockEpoch+Math.max(performance.now()-clockStarted,Date.now()-clockWall);
+  const clock=new QrClock();
+  const clockWarning='Hora de captura no verificada. Se pausaron las nuevas lecturas; conecta la estación para sincronizar el reloj. Las lecturas pendientes se conservan.';
+  function serverNow(){return clock.now();}
   const clockFormat=new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
   const dayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'});
-  function tick(){const now=new Date(serverNow());page.querySelector('#qr-server-time').textContent=clockFormat.format(now);const parts=Object.fromEntries(dayFormat.formatToParts(now).map(p=>[p.type,p.value]));page.querySelector('#qr-date').textContent=formatearFecha(`${parts.year}-${parts.month}-${parts.day}`);}
+  function tick(){const epoch=serverNow();if(epoch===null){page.querySelector('#qr-server-time').textContent='Sincronización requerida';page.querySelector('#qr-day').hidden=false;page.querySelector('#qr-day').textContent=clockWarning;const field=page.querySelector('#qr-token');if(field){field.disabled=true;page.querySelector('#qr-reader button').disabled=true;page.querySelector('#qr-start').disabled=true;if(running)stop();}return;}const now=new Date(epoch);page.querySelector('#qr-server-time').textContent=clockFormat.format(now);const parts=Object.fromEntries(dayFormat.formatToParts(now).map(p=>[p.type,p.value]));page.querySelector('#qr-date').textContent=formatearFecha(`${parts.year}-${parts.month}-${parts.day}`);}
   tick();const clockTimer=setInterval(tick,1000);
   const video=page.querySelector('video'),input=page.querySelector('#qr-token'),result=page.querySelector('#qr-result');
   let inputVersion=0,audioEnabled=true,lastError='',lastErrorAt=0;
@@ -38,7 +40,7 @@ export async function renderControlQrPage(){
   const unobserveAudio=observeAttendanceAudio(updateAudio);
   function activateAudio(){if(audioEnabled)enableAttendanceSound();}
   function tone(state){if(audioEnabled)playAttendanceSound(state,()=>audioEnabled&&!disposed);}
-  audioButton.onclick=()=>{audioEnabled=!(audioEnabled&&attendanceAudioState().state==='running');if(audioEnabled)enableAttendanceSound();updateAudio();};
+  audioButton.onclick=()=>{audioEnabled=!(audioEnabled&&attendanceAudioState().state==='running');if(audioEnabled)enableAttendanceSound();else stopAttendanceSound();updateAudio();};
   const unlockAudio=event=>{if(event.isTrusted&&!event.target.closest?.('#qr-audio')&&page.contains(event.target)&&audioEnabled&&attendanceAudioState().state!=='running')activateAudio();};
   page.addEventListener('pointerdown',unlockAudio);page.addEventListener('keydown',unlockAudio);updateAudio();
   const drawer=page.querySelector('#qr-drawer'),bell=page.querySelector('#qr-incidents-toggle');
@@ -52,8 +54,9 @@ export async function renderControlQrPage(){
   function stop(){cameraVersion++;running=false;controls?.stop();controls=null;const stream=video.srcObject;if(stream?.getTracks)stream.getTracks().forEach(t=>t.stop());video.srcObject=null;page.querySelector('#qr-camera-hint').classList.remove('hidden');page.querySelector('#qr-stop').disabled=true;page.querySelector('#qr-start').disabled=sessionDisabled||starting||!canCapture();page.querySelector('#qr-control-state').textContent='Cámara detenida';}
   function disableSession(){sessionDisabled=true;statusVersion++;stop();input.disabled=true;page.querySelector('#qr-reader button').disabled=true;}
   function canCapture(){
-    if(!queue||storageError||!clockReady||!status||sessionDisabled)return false;
-    const now=new Date(serverNow()),parts=Object.fromEntries(dayFormat.formatToParts(now).map(p=>[p.type,p.value]));
+    const epoch=serverNow();
+    if(!queue||storageError||epoch===null||!status||sessionDisabled)return false;
+    const now=new Date(epoch),parts=Object.fromEntries(dayFormat.formatToParts(now).map(p=>[p.type,p.value]));
     const today=`${parts.year}-${parts.month}-${parts.day}`,hour=clockFormat.format(now);
     return today===status.fecha&&(status.niveles||[]).some(n=>n.control_ingreso&&n.horario&&hour>=n.horario.hora_entrada&&hour<n.horario.hora_cierre_asistencia&&(offline||n.habilitado));
   }
@@ -67,20 +70,37 @@ export async function renderControlQrPage(){
   async function refresh(){
     if(sessionDisabled||disposed)return;const version=++statusVersion;
     try{
-      const data=await qrService.status();if(disposed||version!==statusVersion)return;
+      const started=performance.now();const data=await qrService.status();if(disposed||version!==statusVersion)return;
       status=data;offline=false;const serverTime=data.servidor_epoch_ms??Date.parse(`${data.fecha}T${data.hora_servidor}-05:00`);
-      if(Number.isFinite(serverTime)){clockEpoch=serverTime;clockStarted=performance.now();clockWall=Date.now();clockReady=true;tick();}
+      clock.sync(serverTime,started);tick();
       page.querySelector('#qr-day').hidden=!!data.habilitado;page.querySelector('#qr-day').textContent=data.habilitado?'':data.aviso||'El ingreso no está habilitado. Revisa la jornada.';
-      page.querySelector('#qr-stats').innerHTML=[['Ingresos QR',data.resumen.ingresos],['Presentes',data.resumen.presentes],['Tardanzas',data.resumen.tardanzas]].map(([label,value])=>`<div class="rounded-xl bg-white border border-slate-200 p-3"><p class="text-[11px] text-slate-500">${label}</p><p class="text-xl font-bold mt-2">${Number(value)}</p></div>`).join('');
+      if(!clock.ready){page.querySelector('#qr-day').hidden=false;page.querySelector('#qr-day').textContent=clockWarning;}
       input.disabled=!canCapture();page.querySelector('#qr-reader button').disabled=input.disabled;page.querySelector('#qr-start').disabled=starting||running||!canCapture();
       if(!canCapture())stop();
       queueStatus();process();
     }catch(error){if(!disposed&&version===statusVersion){
       if(error.status===401||error.status===403){disableSession();return;}
       offline=true;page.querySelector('#qr-day').hidden=false;page.querySelector('#qr-day').textContent='Conexión interrumpida. Las lecturas capturadas se sincronizarán al recuperarse la red; ventana máxima de cinco minutos.';
+      if(serverNow()===null)page.querySelector('#qr-day').textContent=clockWarning;
       input.disabled=!canCapture();page.querySelector('#qr-reader button').disabled=input.disabled;page.querySelector('#qr-start').disabled=running||starting||!canCapture();queueStatus();
     }}
   }
+  let statsRefreshing=false,statsAgain=false,statsData=null;
+  function renderStats(stale=false){
+    const box=page.querySelector('#qr-stats'),s=statsData?.disponible?statsData.resumen:null;
+    box.setAttribute('aria-label','Estadísticas de Secundaria');box.dataset.stale=String(stale);
+    box.title=stale?'No se pudieron actualizar las estadísticas. Se conservan los últimos valores recibidos.':'Asistencia de Secundaria durante la jornada';
+    box.innerHTML=[['Registros de asistencia',s?`${s.registros} / ${s.total}`:'—'],['Presentes',s?s.presentes:'—'],['Tardanzas',s?s.tardanzas:'—']].map(([label,value],i)=>`<div class="min-w-0 rounded-xl bg-white border border-slate-200 p-3"><p class="text-[11px] text-slate-500 break-words">${label}</p><p class="text-xl font-bold mt-2 break-words">${esc(value)}</p>${i===0?`<p class="text-[11px] text-slate-500 mt-1 break-words">Pendientes de registro: ${s?s.pendientes:'—'}${stale?' · Sin actualizar':''}</p>`:''}</div>`).join('');
+  }
+  async function refreshStats(force=false){
+    if(disposed||sessionDisabled)return;
+    if(statsRefreshing){if(force)statsAgain=true;return;}
+    statsRefreshing=true;
+    try{const data=await qrService.statistics();if(!disposed){statsData=data;renderStats();}}
+    catch{if(!disposed)renderStats(true);}
+    finally{statsRefreshing=false;if(statsAgain&&!disposed){statsAgain=false;refreshStats();}}
+  }
+  renderStats();
   async function process(){
     if(processing||disposed||sessionDisabled||storageError||!queue||!navigator.onLine)return;
     const entry=queue.next();if(!entry)return;processing=true;
@@ -88,6 +108,7 @@ export async function renderControlQrPage(){
       const data=await(entry.source==='manual'?qrService.manual(entry.value):qrService.scan(entry.value,{operacion_id:entry.id,capturado_en:entry.captured}));
       // Remove durably before playing a sound; replayed confirmations are shown once on this device.
       queue.remove(entry.id);if(disposed)return;offline=false;
+      refreshStats(true);
       if(!data.duplicado)tone(data.estado);
       clearAttempt(entry);result.dataset.outcome=data.duplicado?'duplicate':'success';
       const color=data.duplicado?'text-amber-700':data.estado==='TARDANZA'?'text-amber-800':'text-emerald-700';
@@ -106,7 +127,8 @@ export async function renderControlQrPage(){
   }
   function submit(token,source){
     if(disposed||sessionDisabled||!canCapture())return;
-    const captured=new Date(Math.floor(serverNow())).toISOString(),value=token.trim();if(!value)return;
+    const epoch=serverNow();if(epoch===null){tick();return;}
+    const captured=new Date(Math.floor(epoch)).toISOString(),value=token.trim();if(!value)return;
     if(source==='camera'&&!running)return;
     if(source!=='manual'&&!/^SIGACE1\.[a-f0-9]{64}$/.test(value)){showError('Código QR inválido. Utiliza un código emitido por el sistema.');return;}
     if(value===recentToken&&Date.now()-recentAt<2000)return;recentToken=value;recentAt=Date.now();
@@ -124,7 +146,7 @@ export async function renderControlQrPage(){
     const version=++searchVersion;searchResults.textContent='Buscando…';
     try{const data=await qrService.search(value);if(disposed||version!==searchVersion)return;
       const items=/^\d{8}$/.test(value)?data.items.filter(s=>s.numero_documento===value):data.items;
-      searchResults.innerHTML=items.length?items.map(s=>`<article class="border border-slate-200 rounded-lg p-3"><b class="text-sm">${esc(s.apellidos+', '+s.nombres)}</b><p class="text-xs text-slate-500 mt-1">${esc(s.numero_documento)} · ${esc(s.codigo_estudiante)} · ${esc(s.nivel)} / ${esc(s.grado)} / ${esc(s.seccion)}</p><button type="button" class="student-secondary mt-2" data-student="${s.id}">Registrar ingreso de ${esc(s.nombres)}</button></article>`).join(''):'No se encontraron estudiantes matriculados que coincidan.';
+      searchResults.innerHTML=items.length?items.map(s=>`<article class="border border-slate-200 rounded-lg p-3"><b class="text-sm">${esc(s.apellidos+', '+s.nombres)}</b><p class="text-xs text-slate-500 mt-1">${esc(s.numero_documento)} · ${esc(s.codigo_estudiante)} · ${esc(s.nivel)} / ${esc(s.grado)} / ${esc(s.seccion)}</p><button type="button" class="student-secondary mt-2" data-student="${s.id}">Registrar ingreso de ${esc(s.nombres)}</button></article>`).join(''):'No se encontraron estudiantes registrados que coincidan.';
       if(data.hay_mas){searchResults.insertAdjacentHTML('beforeend','<p>Hay más coincidencias. Precisa la búsqueda.</p>');if(/^\d{8}$/.test(value))searchResults.querySelectorAll('button').forEach(b=>b.disabled=true);}
     }catch(error){if(!disposed&&version===searchVersion)searchResults.textContent=error.message;}
   }
@@ -135,11 +157,12 @@ export async function renderControlQrPage(){
   document.addEventListener('keydown',readerKey);window.addEventListener('focus',focusReader);page.mount=focusReader;
   page.querySelector('#qr-start').onclick=start;page.querySelector('#qr-stop').onclick=stop;
   page.querySelector('#qr-reader').onsubmit=e=>{e.preventDefault();identify();};
-  const hide=()=>{if(document.hidden)stop();else{refresh();focusReader();}};document.addEventListener('visibilitychange',hide);window.addEventListener('pagehide',stop);window.addEventListener('sigae:unauthorized',disableSession);
+  const hide=()=>{if(document.hidden)stop();else{refresh();refreshStats(true);focusReader();}};document.addEventListener('visibilitychange',hide);window.addEventListener('pagehide',stop);window.addEventListener('sigae:unauthorized',disableSession);
   page.querySelector('#qr-incidents').onclick=event=>{const b=event.target.closest('[data-dismiss]');if(!b)return;if(window.confirm('¿Retirar esta incidencia de la cola? Comprueba primero que fue revisada.')){try{queue.remove(b.dataset.dismiss);queueStatus();}catch(error){showError(error.message,!error.retryable&&error.status!==419);}}};
-  const reconnect=()=>{try{if(queue)queue.commit(queue.entries.map(e=>({...e,next:0})));}catch(error){storageError=error.message;}refresh();process();};window.addEventListener('online',reconnect);
+  const reconnect=()=>{try{if(queue)queue.commit(queue.entries.map(e=>({...e,next:0})));}catch(error){storageError=error.message;}refresh();refreshStats(true);process();};window.addEventListener('online',reconnect);
+  const statsTimer=setInterval(()=>{if(!document.hidden)refreshStats();},2000);
   const timer=setInterval(refresh,30000),queueTimer=setInterval(()=>{if(!canCapture()&&running)stop();process();},1000);
-  page.dispose=()=>{if(disposed)return;disposed=true;unobserveAudio();page.removeEventListener('pointerdown',unlockAudio);page.removeEventListener('keydown',unlockAudio);if(drawer.open)drawer.close();statusVersion++;stop();releaseStation?.();clearInterval(timer);clearInterval(clockTimer);clearInterval(queueTimer);window.removeEventListener('online',reconnect);document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',stop);window.removeEventListener('sigae:unauthorized',disableSession);document.removeEventListener('keydown',readerKey);window.removeEventListener('focus',focusReader);input.value='';};
-  await refresh();return page;
+  page.dispose=()=>{if(disposed)return;disposed=true;stopAttendanceSound();unobserveAudio();page.removeEventListener('pointerdown',unlockAudio);page.removeEventListener('keydown',unlockAudio);if(drawer.open)drawer.close();statusVersion++;stop();releaseStation?.();clearInterval(timer);clearInterval(clockTimer);clearInterval(queueTimer);clearInterval(statsTimer);window.removeEventListener('online',reconnect);document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',stop);window.removeEventListener('sigae:unauthorized',disableSession);document.removeEventListener('keydown',readerKey);window.removeEventListener('focus',focusReader);input.value='';};
+  await refresh();await refreshStats();return page;
 }
 export default renderControlQrPage;

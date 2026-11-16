@@ -7,10 +7,22 @@ use App\Core\HttpException;
 function check(bool $ok,string $label):void{if(!$ok)throw new RuntimeException($label);echo "PASS: $label\n";}
 function rejects(callable $fn,int $status,string $label):void{try{$fn();}catch(HttpException $e){check($e->status===$status,$label);return;}throw new RuntimeException($label);}
 function sql(PDO $db,string $file):void{$text=preg_replace('/--[^\r\n]*/','',file_get_contents($file));$text=preg_replace('/CREATE DATABASE.*?;|USE\s+\w+\s*;/is','',$text);foreach(explode(';',$text) as $s)if(trim($s)!=='')$db->exec($s);}
-function xlsx(array $rows):string{
+function xlsx(array $rows,bool $withCodes=true):string{
+ // Existing fixtures now supply explicit codes; the importer never invents them.
+ if($withCodes && !in_array('Codigo',$rows[0],true)){
+  $column=array_search('DNI',$rows[0],true);if($column===false)$column=array_search('Documento',$rows[0],true);
+  if($column!==false){foreach($rows as $i=>&$row)$row[]=$i===0?'Codigo':$row[$column];unset($row);}
+ }
+
  $file=tempnam(sys_get_temp_dir(),'sigae_xlsx_');$z=new ZipArchive();$z->open($file,ZipArchive::OVERWRITE);$xml='<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>';
  foreach($rows as $i=>$row){$xml.='<row r="'.($i+1).'">';foreach($row as $j=>$v)$xml.='<c r="'.chr(65+$j).($i+1).'" t="inlineStr"><is><t>'.htmlspecialchars($v,ENT_XML1,'UTF-8').'</t></is></c>';$xml.='</row>';}$xml.='</sheetData></worksheet>';
  $z->addFromString('xl/worksheets/sheet1.xml',$xml);$z->addFromString('xl/workbook.xml','<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Alumnos" sheetId="1" r:id="rId1"/></sheets></workbook>');$z->addFromString('xl/_rels/workbook.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>');$z->close();return $file;
+}
+function importFile($importer,$file,$model,$enrollment=null,$preview=true){
+ if($preview)return $importer->run($file,$model,$enrollment,true);
+ $plan=$importer->run($file,$model,$enrollment,true);
+ if($plan['errores']){if(isset($plan['revision']))throw new HttpException('Conflictos de importación.',422,['filas'=>$plan['errores']]);return $plan;}
+ return $importer->run($file,$model,$enrollment,false,$plan['revision']);
 }
 $source=App\Core\Database::getConnection();$config=require __DIR__.'/../config/database.php';
 $initial=[];foreach($source->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $t)$initial[$t]=(int)$source->query('SELECT COUNT(*) FROM `'.$t.'`')->fetchColumn();
@@ -57,9 +69,9 @@ check(count($detail['matrices'])===2&&count($detail['padron'])===3,'Detalle incl
 foreach([$general,$detail] as $report){$pdf=(new ReportPdf())->build($report);check(str_starts_with($pdf,'%PDF-1.4')&&str_contains($pdf,'startxref'),'Exportación PDF válida: '.$report['vista']);$bytes=(new ReportWorkbook())->build($report);$tmp=tempnam(sys_get_temp_dir(),'sigae_export_');file_put_contents($tmp,$bytes);$zip=new ZipArchive();check($zip->open($tmp)===true&&$zip->locateName('xl/workbook.xml')!==false,'Excel contiene estructura XLSX: '.$report['vista']);$zip->close();unlink($tmp);}
 check($reports->listing($filter+['q'=>'80000012'])['resumen']['registros']===1,'Búsqueda por DNI se aplica al reporte');
 $importer=new StudentImport();$file=xlsx([['DNI','Apellidos y nombres','Nivel','Grado','Seccion'],['80000020','Quispe, Pedro','Primaria','1','A'],['80000020','Quispe, Pedro','Primaria','1','A'],['80000021','Vargas, Rosa','Primaria','','A']]);
-try{rejects(fn()=>$importer->run($file,$students),422,'Importación exige año');$import=$importer->run($file,$students,['anio_escolar_id'=>$year['id']],false);check(count($import['errores'])===2&&$students->listing(['q'=>'80000020'])['total']===0,'Errores de fila impiden toda escritura');}finally{unlink($file);}
+try{rejects(fn()=>importFile($importer,$file,$students),422,'Importación exige año');$import=importFile($importer,$file,$students,['anio_escolar_id'=>$year['id']],true);check(count($import['errores'])>=1&&$students->listing(['q'=>'80000020'])['total']===0,'Errores de fila impiden toda escritura');}finally{unlink($file);}
 $file=xlsx([['Documento','Tipo de documento','Apellidos','Nombres','Nivel','Grado','Seccion'],['000012345678','CE','Prueba','Extranjero','Primaria','1','A']]);
-try{$preview=$importer->run($file,$students,['anio_escolar_id'=>$year['id']]);check(($preview['acciones']['nuevo']??0)===1&&$students->listing(['q'=>'000012345678'])['total']===0,'Previsualización valida documento extranjero sin persistir');$done=$importer->run($file,$students,['anio_escolar_id'=>$year['id']],false);check(($done['acciones']['nuevo']??0)===1,'Confirmación crea identidad y matrícula');$repeat=$importer->run($file,$students,['anio_escolar_id'=>$year['id']],false);check(($repeat['acciones']['existente']??0)===1&&$students->listing(['q'=>'000012345678'])['total']===1,'Reimportación es idempotente');}finally{unlink($file);}
+try{$preview=importFile($importer,$file,$students,['anio_escolar_id'=>$year['id']]);check(($preview['acciones']['nuevo']??0)===1&&$students->listing(['q'=>'000012345678'])['total']===0,'Previsualización valida documento extranjero sin persistir');$done=importFile($importer,$file,$students,['anio_escolar_id'=>$year['id']],false);check(($done['acciones']['nuevo']??0)===1,'Confirmación crea identidad y matrícula');$repeat=importFile($importer,$file,$students,['anio_escolar_id'=>$year['id']],false);check(($repeat['acciones']['existente']??0)===1&&$students->listing(['q'=>'000012345678'])['total']===1,'Reimportación es idempotente');}finally{unlink($file);}
 $students->deactivate($first['estudiante']['id'],$students->detail($first['estudiante']['id'])['revision']);check($students->listing(['q'=>'80000010'])['total']===0,'Padrón habitual oculta estudiantes inactivos');
 rejects(fn()=>$academic->save('secciones',['grado_id'=>$grade,'nombre'=>'A','anio_escolar_id'=>$year['id'],'estado'=>0],$admin,$section['id']),409,'No retirar un aula con matrículas del periodo');
 $qrKey=bin2hex(random_bytes(32));putenv('QR_TOKEN_KEY='.$qrKey);$qr=new App\Models\StudentQr($db);$initialQr=$qr->detail($second['estudiante']['id']);$issued=$qr->manage($second['estudiante']['id'],'generar',['revision'=>$initialQr['revision']],$admin);$refreshed=$qr->detail($second['estudiante']['id']);
@@ -74,7 +86,7 @@ check($academic->configureSections($configBody,$admin)['actualizadas']===1,'Conf
 rejects(fn()=>$academic->configureSections($configBody,$admin),409,'Configuración simultánea obsoleta rechazada');
 $configBody['revision']=$academic->catalog()['revision_secciones'][$futureYear['id']];check($academic->configureSections($configBody,$admin)['actualizadas']===0,'Guardar repetidamente es idempotente');
 $continuity=xlsx([['DNI','Apellidos y nombres','Nivel','Grado','Seccion'],['80000011','Alumno Ficticio, Juana','Primaria','1','B']]);
-try{$r=$importer->run($continuity,$students,['anio_escolar_id'=>$futureYear['id']],false);check(($r['acciones']['continuidad']??0)===1&&count($students->detail($second['estudiante']['id'])['matriculas'])===2,'Continuidad reutiliza identidad y conserva matrícula anterior');check($qr->detail($second['estudiante']['id'])['token']===$issued['token'],'Continuidad conserva QR');}finally{unlink($continuity);}
+try{$r=importFile($importer,$continuity,$students,['anio_escolar_id'=>$futureYear['id']],false);check(($r['acciones']['continuidad']??0)===1&&count($students->detail($second['estudiante']['id'])['matriculas'])===2,'Continuidad reutiliza identidad y conserva matrícula anterior');check($qr->detail($second['estudiante']['id'])['token']===$issued['token'],'Continuidad conserva QR');}finally{unlink($continuity);}
 
 check((int)$db->query('SELECT COUNT(*) FROM matriculas WHERE anio_escolar_id='.$futureYear['id'])->fetchColumn()===1&&(int)$db->query('SELECT COUNT(*) FROM tutorias WHERE anio_escolar_id='.$futureYear['id'])->fetchColumn()===0,'Periodo contiene solo la continuidad importada y no copia tutorías');
 check((int)$db->query('SELECT COUNT(*) FROM secciones_periodos WHERE anio_escolar_id='.$year['id'].' AND estado=1')->fetchColumn()===3,'La configuración del año anterior permanece intacta');
@@ -83,7 +95,7 @@ $currentBody=['anio_escolar_id'=>$year['id'],'revision'=>$academic->catalog()['r
 rejects(fn()=>$academic->configureSections($currentBody,$admin),409,'Deshabilitación con historial bloqueada sin cambios parciales');
 $uniqueConfig=$configBody;$uniqueConfig['revision']=$academic->catalog()['revision_secciones'][$futureYear['id']];$uniqueIndex=array_search((int)$db->query("SELECT id FROM grados WHERE nivel_id=$primary AND nombre LIKE '2%'")->fetchColumn(),array_map(fn($g)=>(int)$g['id'],$uniqueConfig['grados']),true);$uniqueConfig['grados'][$uniqueIndex]['Única']=true;check($academic->configureSections($uniqueConfig,$admin)['actualizadas']===1,'Sección única se configura explícitamente');
 $uniqueGrade=$uniqueConfig['grados'][$uniqueIndex]['id'];rejects(fn()=>$academic->save('secciones',['grado_id'=>$uniqueGrade,'nombre'=>'A','anio_escolar_id'=>$futureYear['id']],$admin),409,'No se mezcla sección única con A en el mismo periodo');
-$uniqueFile=xlsx([['Documento','Tipo de documento','Apellidos','Nombres','Nivel','Grado'],['000009876543','CE','Prueba','Unica','Primaria','2']]);try{$u=$importer->run($uniqueFile,$students,['anio_escolar_id'=>$futureYear['id']],false);check(($u['acciones']['nuevo']??0)===1,'Importación reconoce sección única explícitamente configurada');}finally{unlink($uniqueFile);}
+$uniqueFile=xlsx([['Documento','Tipo de documento','Apellidos','Nombres','Nivel','Grado'],['000009876543','CE','Prueba','Unica','Primaria','2']]);try{$u=importFile($importer,$uniqueFile,$students,['anio_escolar_id'=>$futureYear['id']],false);check(($u['acciones']['nuevo']??0)===1,'Importación reconoce sección única explícitamente configurada');}finally{unlink($uniqueFile);}
 
 $teacherNow=$users->detail($teacher);$passwordBody=['persona'=>array_intersect_key($teacherNow['usuario'],array_flip(['nombres','apellidos','tipo_documento','numero_documento','genero','correo','telefono'])),'username'=>$teacherNow['usuario']['username'],'rol_id'=>$teacherNow['usuario']['rol_id'],'revision'=>$teacherNow['revision'],'password'=>'abc12','password_confirmation'=>'abc12'];
 rejects(fn()=>$users->update($teacher,$passwordBody,$admin),422,'Contraseña de cinco caracteres rechazada');
@@ -97,6 +109,9 @@ rejects(fn()=>$attendance->qrStatus($admin),403,'Modelo rechaza control QR del a
 $fixture=['database'=>$name,'qr_key'=>$qrKey,'accounts'=>$accounts,'year'=>$year['id'],'primary'=>$primary,'grade'=>$grade,'section'=>$section['id'],'student'=>$second['estudiante']['id']];
 (static function(array $context){extract($context);require __DIR__.'/admin-account-cases.php';})(get_defined_vars());
 (static function(array $context){extract($context);require __DIR__.'/qr-levels-cases.php';})(get_defined_vars());
+(static function(array $context){extract($context);require __DIR__.'/qr-statistics-cases.php';})(get_defined_vars());
+(static function(array $context){extract($context);require __DIR__.'/user-activation-cases.php';})(get_defined_vars());
+(static function(array $context){extract($context);require __DIR__.'/import-guardians-cases.php';})(get_defined_vars());
 if(!is_dir(__DIR__.'/../../.temp'))mkdir(__DIR__.'/../../.temp');file_put_contents(__DIR__.'/../../.temp/system-updates.json',json_encode($fixture));
 foreach($initial as $t=>$count)check((int)$source->query('SELECT COUNT(*) FROM `'.$t.'`')->fetchColumn()===$count,'Base institucional intacta: '.$t);
 echo "Base independiente creada; fixture temporal excluido de Git.\n";

@@ -16,16 +16,27 @@ class StudentController extends BaseController
     }
     public function import():void
     {
-        RoleMiddleware::handle(['ADMINISTRADOR']);
+        $actor=RoleMiddleware::handle(['ADMINISTRADOR']);
         $file=$_FILES['archivo']??null;
         if(!$file || $file['error']!==UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']) || $file['size']>5000000 || strtolower(pathinfo($file['name'],PATHINFO_EXTENSION))!=='xlsx')throw new \App\Core\HttpException('Selecciona un archivo .xlsx de hasta 5 MB.');
         $enrollment=['anio_escolar_id'=>StudentInput::id($_POST['anio_escolar_id']??null,'año escolar')];
         $mode=$_POST['modo']??'validar';if(!in_array($mode,['validar','confirmar'],true))throw new \App\Core\HttpException('Modo de importación inválido.');
-        Response::success((new \App\Services\StudentImport())->run($file['tmp_name'],new Student(),$enrollment,$mode==='validar'),'Importación procesada.');
+        $hash=hash_file('sha256',$file['tmp_name']);$receipt=$_SESSION['student_import_preview']??null;
+        if($mode==='confirmar'){
+            if(!$receipt||($receipt['actor']??null)!==$actor['id']||$receipt['expires']<time()||!is_string($_POST['validacion']??null)||!hash_equals($receipt['token'],$_POST['validacion'])||!hash_equals($receipt['file'],$hash)||(int)$receipt['year']!==$enrollment['anio_escolar_id'])throw new \App\Core\HttpException('La validación falta, expiró o el archivo cambió. Vuelve a validar.',409);
+        }else unset($_SESSION['student_import_preview']);
+        $data=(new \App\Services\StudentImport())->run($file['tmp_name'],new Student(),$enrollment,$mode==='validar',$mode==='confirmar'?$receipt['revision']:null);
+        if($mode==='confirmar'&&$data['errores'])throw new \App\Core\HttpException('La validación cambió. Vuelve a validar el archivo.',409);
+        if($mode==='validar'&&!$data['errores']){
+            $token=bin2hex(random_bytes(32));$_SESSION['student_import_preview']=['actor'=>$actor['id'],'token'=>$token,'file'=>$hash,'year'=>$enrollment['anio_escolar_id'],'revision'=>$data['revision'],'expires'=>time()+900];$data['validacion']=$token;
+        }
+        if($mode==='confirmar')unset($_SESSION['student_import_preview']);
+        Response::success($data,'Importación procesada.');
     }
     public function read(string $action): void
     {
-        RoleMiddleware::handle(['ADMINISTRADOR','AUXILIAR']);
+        $actor=RoleMiddleware::handle(['ADMINISTRADOR','AUXILIAR','DOCENTE']);
+        if($actor['rol']==='DOCENTE'){if($action!=='detail')throw new \App\Core\HttpException('Solo consulta individual autorizada.',403);Response::success((new Student())->teacherDetail(StudentInput::id($_GET['id']??null,'estudiante'),$actor['id']));}
         $model=new Student();
         if ($action==='catalog') Response::success($model->catalog());
         if ($action==='detail') Response::success($model->detail(StudentInput::id($_GET['id'] ?? null,'estudiante')));

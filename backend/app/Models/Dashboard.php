@@ -23,17 +23,17 @@ class Dashboard extends BaseModel
         if (!$year) return $result;
         $yearId = (int)$year['id'];
         $teacher = $user['rol'] === 'DOCENTE';
-        $scope = '';
+        $scope = ' AND DATE(m.fecha_matricula)<=CURRENT_DATE AND ('.SchemaVersion::end($this->db).' IS NULL OR '.SchemaVersion::end($this->db).'>=CURRENT_DATE)';
         $params = [$yearId];
         if ($teacher) {
-            $scope = ' AND EXISTS (SELECT 1 FROM tutorias t WHERE t.usuario_id=? AND t.seccion_id=m.seccion_id AND t.anio_escolar_id=m.anio_escolar_id '.(SchemaVersion::current($this->db)?' AND t.finalizado_en IS NULL':'').')';
+            $scope .= ' AND EXISTS (SELECT 1 FROM tutorias t WHERE t.usuario_id=? AND t.seccion_id=m.seccion_id AND t.anio_escolar_id=m.anio_escolar_id '.(SchemaVersion::current($this->db)?' AND t.finalizado_en IS NULL':'').')';
             $params[] = $user['id'];
             $result['secciones']=$this->rows('SELECT s.id,s.nombre AS seccion,g.nombre AS grado,n.nombre AS nivel FROM tutorias t JOIN secciones s ON s.id=t.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE t.anio_escolar_id=? AND t.usuario_id=? '.(SchemaVersion::current($this->db)?' AND t.finalizado_en IS NULL':'').' ORDER BY n.nombre,g.nombre,s.nombre',[$yearId,$user['id']]);
         }
         $from = " FROM matriculas m JOIN estudiantes e ON e.id=m.estudiante_id WHERE m.anio_escolar_id=? AND m.estado='MATRICULADO' AND e.estado='ACTIVO'" . $scope;
         $result['matriculados'] = (int)$this->rows('SELECT COUNT(*) AS total' . $from, $params)[0]['total'];
         if (!$teacher) {
-            $result['niveles'] = $this->rows("SELECT n.nombre, COUNT(m.id) AS total FROM niveles n JOIN grados g ON g.nivel_id=n.id JOIN secciones s ON s.grado_id=g.id LEFT JOIN matriculas m ON m.seccion_id=s.id AND m.anio_escolar_id=? AND m.estado='MATRICULADO' AND EXISTS (SELECT 1 FROM estudiantes e WHERE e.id=m.estudiante_id AND e.estado='ACTIVO') GROUP BY n.id,n.nombre ORDER BY n.nombre", [$yearId]);
+            $result['niveles'] = $this->rows("SELECT n.nombre, COUNT(m.id) AS total FROM niveles n JOIN grados g ON g.nivel_id=n.id JOIN secciones s ON s.grado_id=g.id LEFT JOIN matriculas m ON m.seccion_id=s.id AND m.anio_escolar_id=? AND m.estado='MATRICULADO' AND DATE(m.fecha_matricula)<=CURRENT_DATE AND (".SchemaVersion::end($this->db)." IS NULL OR ".SchemaVersion::end($this->db).">=CURRENT_DATE) AND EXISTS (SELECT 1 FROM estudiantes e WHERE e.id=m.estudiante_id AND e.estado='ACTIVO') GROUP BY n.id,n.nombre ORDER BY n.nombre", [$yearId]);
         }
         $calendar = $this->rows('SELECT id, modalidad FROM calendario_escolar WHERE fecha=? AND anio_escolar_id=?', [$today, $yearId]);
         if (!$calendar) { $result['aviso'] = 'La jornada de hoy todavía no está configurada.'; return $result; }

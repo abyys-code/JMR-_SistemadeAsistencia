@@ -26,10 +26,12 @@ for(const resource of ['niveles','grados','cursos','asignaciones_docentes'])asse
 assert.equal((await aux.request('/usuarios')).status,403);assert.equal((await teacher.request('/academico/catalogos')).status,403);
 assert.equal((await admin.request('/estudiantes/importar','POST',{},false)).status,419);assert.equal((await aux.request('/estudiantes/importar','POST',{})).status,403);assert.equal((await admin.request('/estudiantes/importar','POST',{})).status,422);
 const uploadBytes=await readFile(new URL('../../.temp/system-import.xlsx',import.meta.url));
-async function upload(mode){const body=new FormData();body.set('anio_escolar_id',fixture.year);body.set('modo',mode);body.set('archivo',new Blob([uploadBytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'alumnos-ficticios.xlsx');const response=await fetch(base+'/estudiantes/importar',{method:'POST',headers:{Cookie:admin.cookie,'X-CSRF-Token':admin.token},body});return {status:response.status,...await response.json()};}
-const preview=await upload('validar');assert.equal(preview.status,200);assert.equal(preview.data.acciones.nuevo,1);
+let importReceipt='';
+async function upload(mode){const body=new FormData();body.set('anio_escolar_id',fixture.year);body.set('modo',mode);if(mode==='confirmar')body.set('validacion',importReceipt);body.set('archivo',new Blob([uploadBytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'alumnos-ficticios.xlsx');const response=await fetch(base+'/estudiantes/importar',{method:'POST',headers:{Cookie:admin.cookie,'X-CSRF-Token':admin.token},body});return {status:response.status,...await response.json()};}
+const preview=await upload('validar');assert.equal(preview.status,200);assert.equal(preview.data.acciones.nuevo,1);importReceipt=preview.data.validacion;assert.ok(importReceipt);
 const firstUpload=await upload('confirmar');assert.equal(firstUpload.status,200);assert.equal(firstUpload.data.acciones.nuevo,1);
-const secondUpload=await upload('confirmar');assert.equal(secondUpload.status,200);assert.equal(secondUpload.data.acciones.existente,1);
+assert.equal((await upload('confirmar')).status,409);
+importReceipt=(await upload('validar')).data.validacion;const secondUpload=await upload('confirmar');assert.equal(secondUpload.status,200);assert.equal(secondUpload.data.acciones.existente,1);
 assert.equal((await admin.request('/estudiantes/qr/regenerar?id='+fixture.student,'POST',{})).status,404);
 const qr1=await admin.request('/estudiantes/qr?id='+fixture.student),qr2=await admin.request('/estudiantes/qr?id='+fixture.student);assert.equal(qr1.status,200);assert.equal(qr2.data.token,qr1.data.token);assert.equal(qr2.data.qr.id,qr1.data.qr.id);
 console.log('PASS: carga multipart Excel, resultado por fila, duplicados sin sobrescribir y recuperación del mismo QR.');
@@ -40,7 +42,7 @@ for(const [client,view]of [[admin,'general'],[aux,'detallado']]){
  for(const format of ['excel','pdf']){const url='/reportes/'+format+'?'+query+'&revision='+response.data.revision;const r=await fetch(base+url,{headers:{Cookie:client.cookie}});assert.equal(r.status,200);const bytes=new Uint8Array(await r.arrayBuffer());if(format==='pdf')assert.equal(new TextDecoder().decode(bytes.slice(0,8)),'%PDF-1.4');else assert.equal(new TextDecoder().decode(bytes.slice(0,2)),'PK');}
  assert.equal((await client.request('/reportes/pdf?'+query+'&revision=invalida')).status,409);
 }
-assert.equal((await teacher.request('/reportes?'+query)).status,403);
+assert.equal((await teacher.request('/reportes?'+query)).status,200);
 const detailedQuery=new URLSearchParams(query);detailedQuery.set('formato','detallado');
 const adminDetailed=await admin.request('/reportes?'+detailedQuery),auxDetailed=await aux.request('/reportes?'+query);
 assert.equal(adminDetailed.status,200);assert.equal(adminDetailed.data.vista,'detallado');assert.deepEqual(adminDetailed.data.matrices,auxDetailed.data.matrices);assert.deepEqual(adminDetailed.data.resumen,auxDetailed.data.resumen);assert.equal(adminDetailed.data.revision,auxDetailed.data.revision);
@@ -49,7 +51,7 @@ const generalRevision=(await admin.request('/reportes?'+query)).data.revision;
 assert.equal((await admin.request('/reportes/pdf?'+detailedQuery+'&revision='+generalRevision)).status,409);
 assert.equal((await admin.request('/reportes?'+query+'&formato=invalido')).status,422);
 assert.equal((await aux.request('/reportes?'+query+'&formato=general')).status,403);
-assert.equal((await teacher.request('/reportes?'+detailedQuery)).status,403);
+assert.equal((await teacher.request('/reportes?'+detailedQuery)).status,200);
 console.log('PASS: administrador consulta y descarga el detallado existente, matrices equivalentes al auxiliar, general intacto y revisión vinculada al formato.');
 const sessionId=admin.cookie.split('=')[1];assert.match(sessionId,/^[a-zA-Z0-9,-]{16,128}$/);const sessionFile=new URL('../../backend/storage/sessions/sess_'+sessionId,import.meta.url);
 const before=await readFile(sessionFile,'utf8');assert.match(before,/last_activity\|i:\d+;/);await writeFile(sessionFile,before.replace(/last_activity\|i:\d+;/,'last_activity|i:'+(Math.floor(Date.now()/1000)-7200)+';'));
