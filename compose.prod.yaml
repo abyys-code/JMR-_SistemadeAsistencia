@@ -4,8 +4,8 @@ services:
     image: ${SIGAE_DB_IMAGE:-sigae-db:8.4.13}
     build: {context: ., dockerfile: docker/mysql/Dockerfile}
     environment:
-      MYSQL_DATABASE: ${SIGAE_DB_NAME:-sigae_prod}
-      SIGAE_DB_USER: ${SIGAE_DB_USER:-sigae_app}
+      MYSQL_DATABASE: ${DB_NAME:-sigae_prod}
+      SIGAE_DB_USER: ${DB_USER:-sigae_app}
       MYSQL_INITDB_SKIP_TZINFO: "1"
       TZ: America/Lima
     secrets: [root_password, db_password, backup_password]
@@ -34,8 +34,11 @@ services:
       args: {VITE_API_URL: "${VITE_API_URL:-/api}"}
     environment:
       SIGAE_TLS: "on"
-      SIGAE_DOMAIN: ${SIGAE_DOMAIN:?Set SIGAE_DOMAIN in .env.docker.prod.local}
-    secrets: [backend_env]
+      SIGAE_DOMAIN: ${SIGAE_DOMAIN:?Set SIGAE_DOMAIN in the root .env}
+      DB_HOST: db
+      DB_PORT: "3306"
+    secrets:
+      - {source: backend_env, target: /opt/sigae/private/environment}
     ports:
       - "${SIGAE_BIND_IP:-0.0.0.0}:${SIGAE_HTTP_PORT:-80}:80"
       - "${SIGAE_BIND_IP:-0.0.0.0}:${SIGAE_HTTPS_PORT:-443}:443"
@@ -62,7 +65,7 @@ services:
     command: [daemon]
     environment:
       DB_HOST: db
-      MYSQL_DATABASE: ${SIGAE_DB_NAME:-sigae_prod}
+      MYSQL_DATABASE: ${DB_NAME:-sigae_prod}
       SIGAE_BACKUP_HOUR: ${SIGAE_BACKUP_HOUR:-23}
       TZ: America/Lima
     secrets: [backup_password]
@@ -112,7 +115,7 @@ networks:
   web:
   data: {internal: true}
 secrets:
-  backend_env: {file: "${SIGAE_PRIVATE_DIR:?Set SIGAE_PRIVATE_DIR}/backend.env"}
+  backend_env: {file: ./.env}
   db_password: {file: "${SIGAE_PRIVATE_DIR:?Set SIGAE_PRIVATE_DIR}/db_password"}
   root_password: {file: "${SIGAE_PRIVATE_DIR:?Set SIGAE_PRIVATE_DIR}/root_password"}
   backup_password: {file: "${SIGAE_PRIVATE_DIR:?Set SIGAE_PRIVATE_DIR}/backup_password"}

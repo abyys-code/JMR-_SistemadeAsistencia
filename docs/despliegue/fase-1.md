@@ -18,7 +18,7 @@ Todas las operaciones autenticadas que cambien datos deben pasar AuthMiddleware 
 
 La publicación definitiva alojará frontend, backend y MySQL en una única EC2 Linux con Docker Compose: `app` sirve Apache/PHP y frontend compilado; `db` ejecuta MySQL; `backup` genera copias programadas. Seguir la [guía operativa](guia_ec2_docker.md) y el [plan Docker](plan-docker.md), cuyos archivos todavía están pendientes de implementación.
 
-El backend utilizará `DB_HOST=db`, puerto 3306, usuario limitado y nombre de base propio. La configuración y la clave QR se montarán mediante un archivo privado como `backend/.env`, de solo lectura, que el bootstrap actual ya interpreta. Mantener PDO utf8mb4, la zona -05:00 y PHP America/Lima. No incluir credenciales en frontend ni imágenes.
+El backend utilizará `DB_HOST=db`, puerto 3306, usuario limitado y nombre de base propio. La configuración y la clave QR se montarán mediante un archivo privado como `.env`, de solo lectura, que el bootstrap actual ya interpreta. Mantener PDO utf8mb4, la zona -05:00 y PHP America/Lima. No incluir credenciales en frontend ni imágenes.
 
 MySQL no publicará 3306; `app` publicará HTTPS y `/api` en el mismo dominio. MySQL, sesiones y temporales tendrán volúmenes externos a Compose alojados en EBS cifrado, con conservación al terminar EC2 y backups restaurables. El servidor PHP de desarrollo no se utilizará en producción.
 
@@ -77,7 +77,7 @@ node backend/tests/http-security.mjs
 
 Estas verifican health, ausencia de CORS abierto, rutas privadas sin sesión (401), CSRF faltante (419), cookie HttpOnly/SameSite=Lax, campos vacíos (422) y ruta inexistente (404). No validan login real.
 
-Comprobaciones realizadas durante la implementación: npm run build correcto; sintaxis de todos los PHP correcta; pruebas HTTP anteriores correctas. No hay importaciones de mocks en los módulos compilados. El diagnóstico local no pudo conectarse porque backend/.env no está configurado. En navegador se comprobó redirección de #/dashboard a #/auth/login sin sesión, validación de campos vacíos y mensaje de servicio no disponible (503) al intentar autenticar sin configuración. Login revisado en escritorio (1280×820) y móvil (390×844), sin desbordamiento horizontal en móvil. Capturas en docs/despliegue/capturas/.
+Comprobaciones realizadas durante la implementación: npm run build correcto; sintaxis de todos los PHP correcta; pruebas HTTP anteriores correctas. No hay importaciones de mocks en los módulos compilados. El diagnóstico local no pudo conectarse porque .env no está configurado. En navegador se comprobó redirección de #/dashboard a #/auth/login sin sesión, validación de campos vacíos y mensaje de servicio no disponible (503) al intentar autenticar sin configuración. Login revisado en escritorio (1280×820) y móvil (390×844), sin desbordamiento horizontal en móvil. Capturas en docs/despliegue/capturas/.
 
 Las pruebas contra MySQL y los recorridos visuales por rol quedan pendientes de configuración y cuentas reales:
 

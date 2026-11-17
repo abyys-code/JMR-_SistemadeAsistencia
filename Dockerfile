@@ -30,7 +30,7 @@ COPY docker/apache/common.conf /etc/apache2/conf-enabled/sigae.conf
 COPY docker/apache/routes.conf /etc/apache2/sigae-routes.conf
 COPY docker/apache/http.conf /etc/apache2/sites-available/000-default.conf
 COPY docker/apache/https.conf /etc/apache2/sites-available/sigae-https.conf
-COPY docker/entrypoint.sh docker/check-env.php docker/healthcheck.php docker/watch-certificate.sh /opt/sigae/
+COPY docker/entrypoint.sh docker/prepare-env.php docker/check-env.php docker/healthcheck.php docker/watch-certificate.sh /opt/sigae/
 COPY backend/app ./backend/app
 COPY backend/config ./backend/config
 COPY backend/routes ./backend/routes
@@ -39,7 +39,8 @@ COPY backend/bin ./backend/bin
 COPY backend/scripts ./backend/scripts
 COPY backend/bootstrap.php backend/composer.json ./backend/
 RUN mkdir -p frontend/dist backend/storage/sessions /var/lib/sigae/tmp /var/lib/sigae/uploads /var/www/acme \
-    && ln -s /run/sigae/backend.env backend/.env \
+    && install -d -o root -g root -m 0700 /opt/sigae/private \
+    && ln -s /run/sigae/backend-config .env \
     && chmod +x /opt/sigae/entrypoint.sh \
     && php -r 'foreach (["pdo_mysql","mbstring","zip","SimpleXML","zlib","iconv"] as $e) if (!extension_loaded($e)) {fwrite(STDERR,"Missing extension: $e\n");exit(1);}'
 ENV TZ=America/Lima SIGAE_TLS=off

@@ -10,40 +10,40 @@ Se mantienen exactamente dos archivos Compose autónomos: `compose.yaml` para de
 
 Requiere Docker Engine/Desktop con contenedores Linux y Docker Compose. Desde la raíz del repositorio:
 
-Todos los entornos parten de [la única plantilla `.env.example`](../../.env.example) de la raíz. El generador la lee para crear sus valores iniciales y adapta host, base de pruebas y seguridad al modo elegido. Los cambios en la plantilla no sobrescriben los secretos ni las configuraciones ya preparadas.
+Todos los componentes leen el único `.env` raíz. [`.env.example`](../../.env.example) es la única plantilla; `node docker/setup.mjs` crea el archivo si falta y completa sus secretos vacíos. La configuración existente tiene prioridad sobre la plantilla. Las pruebas usan variables `SIGAE_TEST_*` de ese mismo archivo, con base y usuario fijos de pruebas.
 
 ```powershell
 node docker/setup.mjs --env development
-docker compose --env-file .env.docker.local up -d --build
+docker compose up -d --build
 ```
 
 El arranque habitual levanta únicamente `frontend`, `app` y `db`. Los tres servicios son accesibles desde el host:
 
-| Servicio | Dirección del host | Variable en `.env.docker.local` | Dirección entre contenedores |
+| Servicio | Dirección del host | Variable en `.env` | Dirección entre contenedores |
 | --- | --- | --- | --- |
 | Frontend Vite | `http://localhost:3000` | `SIGAE_DEV_PORT=3000` | `frontend:3000` |
 | Backend PHP/Apache | `http://localhost:8000/api` | `SIGAE_BACKEND_PORT=8000` | `app:80` |
 | MySQL | `127.0.0.1:3307` | `SIGAE_DB_PORT=3307` | `db:3306` |
 
-Los puertos se vinculan a `127.0.0.1`. Se usa `3307` para evitar colisiones con MySQL de XAMPP en `3306`. En el cliente SQL del host, usar la base y el usuario de `docker/private/development/backend.env`, junto con la contraseña privada de `docker/private/development/db_password`; no publicar estos archivos. Cambiar el puerto del host no cambia `DB_PORT=3306` dentro de Docker. Si un puerto está ocupado, ajustar su variable antes de arrancar.
+Los puertos se vinculan a `127.0.0.1`. Se usa `3307` para evitar colisiones con XAMPP en `3306`. En el cliente SQL del host usar `DB_NAME`, `DB_USER` y `DB_PASS` del `.env` raíz. PHP nativo usa `DB_HOST=127.0.0.1` y `DB_PORT=3307`; Compose impone `db:3306` dentro del contenedor. Si cambia el puerto SQL publicado, actualizar `SIGAE_DB_PORT` y `DB_PORT` en el mismo archivo.
 
-Abrir http://localhost:3000. Vite dirige `/api` a `http://app`, manteniendo el mismo origen para cookies y CSRF. El backend publicado permite consultar directamente `http://localhost:8000/api/health`. Activar `SIGAE_WATCH_POLLING=true` en `.env.docker.local` si Windows no detecta cambios de archivos.
+Abrir http://localhost:3000. Vite dirige `/api` a `http://app`, manteniendo el mismo origen para cookies y CSRF. El backend publicado permite consultar directamente `http://localhost:8000/api/health`. Activar `SIGAE_WATCH_POLLING=true` en `.env` si Windows no detecta cambios de archivos.
 
-La preparación genera contraseñas y una clave QR propias en `docker/private/development/`. No lee ni modifica el `backend/.env` del equipo. Repetirla conserva las credenciales: no borrar estos archivos para actualizar una instalación, pues la contraseña SQL y la clave QR deben seguir coincidiendo con sus datos persistentes.
+La preparación conserva las contraseñas y claves QR en el `.env` raíz. Los tres archivos SQL de `docker/private/development/` son artefactos derivados para secrets de Compose; no editarlos. Cambiar `DB_PASS` no modifica una cuenta MySQL existente: el generador detecta diferencias y exige una rotación explícita para proteger los volúmenes. Tras editar configuración, repetir `node docker/setup.mjs` y recrear los servicios afectados.
 
-Para ejecutar PHP/Vite sin Docker, copiar esa misma plantilla a `.env` en la raíz y completar `DB_*` y `QR_TOKEN_KEY`. Ambos componentes priorizan la configuración central; si no existe, siguen funcionando con sus archivos privados anteriores. No copiar secretos a variables `VITE_*`. La comprobación `npm run test:env` verifica prioridades, generación y aislamiento sin conectarse a ninguna base.
+PHP y Vite nativos leen ese mismo `.env`; no existen archivos `.env` en sus carpetas ni alternativas de configuración. Solo `VITE_*` llega al navegador. `npm run test:env` verifica lectura central, generación, conservación de secretos y aislamiento sin conectar a bases de datos. Los valores `LEGACY_*` conservados durante la consolidación son de recuperación y no intervienen en la aplicación.
 
 Cuando la base local no contiene cuentas, al arrancar `app` se crea `admin` con contraseña `12345678`. Si ya existe cualquier cuenta, no se crea ni se modifica ninguna; reiniciar tampoco restablece contraseñas. Esta cuenta predeterminada se limita al Compose local. Para revisar el alta de otra cuenta mediante el CLI existente, sin insertar todavía:
 
 ```powershell
-docker compose --env-file .env.docker.local run --rm app php backend/bin/create-test-user.php --username admin_local --rol ADMINISTRADOR --nombres Administrador --apellidos Local --tipo-documento PRUEBA --numero-documento ADMIN-LOCAL
+docker compose run --rm app php backend/bin/create-test-user.php --username admin_local --rol ADMINISTRADOR --nombres Administrador --apellidos Local --tipo-documento PRUEBA --numero-documento ADMIN-LOCAL
 ```
 
 Tras revisar, repetir con `--apply` y confirmar `CREAR`. La contraseña aleatoria se muestra una vez: custodiarla. Para producción, usar datos autorizados del administrador inicial; no reutilizar una cuenta ficticia como cuenta institucional.
 
 ```powershell
 # Detener sin borrar datos
-docker compose --env-file .env.docker.local down
+docker compose down
 ```
 
 ## 2. Pruebas aisladas
@@ -52,13 +52,13 @@ Se utiliza el perfil `test` de `compose.yaml` y un proyecto independiente `sigae
 
 ```powershell
 node docker/setup.mjs --env test
-docker compose --env-file .env.docker.test.local -p sigae-tests --profile test run --build --rm test-runner
-docker compose --env-file .env.docker.test.local -p sigae-tests --profile test down
+docker compose -p sigae-tests --profile test run --build --rm test-runner
+docker compose -p sigae-tests --profile test down
 ```
 
 La suite valida el destino `db-test`, la base inicial `sigae_test_bootstrap` y el usuario de pruebas antes de ejecutar `npm test`. Genera bases `sigae_test_updates_...`, ejecuta HTTP con PHP/Node compartiendo archivos y comprueba rutas, assets, CSRF y privacidad contra Apache en la imagen final. No se conecta a la base institucional ni al contenedor productivo.
 
-Los secretos de pruebas usan `SIGAE_TEST_PRIVATE_DIR` (por defecto `docker/private/test/`), separados de los secretos locales. Los volúmenes de pruebas son exclusivos y se conservan al detener. Su eliminación es una operación explícita sobre ese proyecto identificado; nunca ejecutar la suite ni limpiezas globales contra producción. Para probar un dump ficticio con la cuenta de respaldo, ejecutar `docker compose --env-file .env.docker.test.local -p sigae-tests --profile test run --rm backup-test`.
+Los secretos de pruebas usan `SIGAE_TEST_PRIVATE_DIR` (por defecto `docker/private/test/`), separados de los secretos locales. Los volúmenes de pruebas son exclusivos y se conservan al detener. Su eliminación es una operación explícita sobre ese proyecto identificado; nunca ejecutar la suite ni limpiezas globales contra producción. Para probar un dump ficticio con la cuenta de respaldo, ejecutar `docker compose -p sigae-tests --profile test run --rm backup-test`.
 
 ## 3. Preparar EC2 y las imágenes
 
@@ -74,14 +74,14 @@ Preparar los secretos en un entorno privado con Node, fuera de la EC2 operativa 
 node docker/setup.mjs --env production --domain colegio.example.org --email administrador@example.org --new-installation
 ```
 
-En una migración existente sustituir `--new-installation` por `--qr-key-file /ruta/privada/clave-qr-existente`. Ese archivo debe contener únicamente la misma clave hexadecimal de 64 caracteres. No regenerarla por desplegar. Transferir privadamente `.env.docker.prod.local` y `docker/private/production/`, o ajustar `SIGAE_PRIVATE_DIR` a su ubicación privada real. No incluirlos en Git ni en el artefacto de imagen.
+En una migración existente sustituir `--new-installation` por `--qr-key-file /ruta/privada/clave-qr-existente`, con la misma clave hexadecimal de 64 caracteres. Preparar producción en otro checkout: cada instalación tiene un único `.env` propio. Transferir privadamente ese `.env` y los artefactos `docker/private/production/`, o generarlos en EC2 con `node docker/setup.mjs`. Nunca publicar el archivo ni incluirlo en imágenes.
 
-La configuración del backend usa `DB_HOST=db`, puerto 3306 y usuario SQL limitado. El secret se monta como solo lectura y el arranque lo prepara en un tmpfs, con permisos root:www-data 0440, enlazado desde `backend/.env`. MySQL prepara sus propios archivos privados para su usuario. No se modificó el lector de entorno ni la conexión PDO de la aplicación.
+Compose usa `db:3306` y el usuario limitado definido en `DB_USER`. Monta el `.env` raíz como secret de solo lectura. `docker/prepare-env.php` extrae únicamente las variables del backend a tmpfs con permisos root:www-data 0440; el `.env` raíz del contenedor enlaza a ese archivo. Las contraseñas SQL de root, respaldo y pruebas no se incluyen en la configuración accesible a PHP. PDO y las reglas de negocio se conservan.
 
 Construir para la misma arquitectura de CPU de EC2, preferentemente fuera del servidor operativo:
 
 ```bash
-docker compose --env-file .env.docker.prod.local -f compose.prod.yaml build app db
+docker compose -f compose.prod.yaml build app db
 docker image save --output sigae-release.tar sigae-app:1.0.0 sigae-db:8.4.13
 ```
 
@@ -98,7 +98,7 @@ docker volume create sigae_php_tmp
 docker volume create sigae_backups
 docker volume create sigae_certificates
 docker volume create sigae_acme
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml config --quiet
+docker compose -p sigae -f compose.prod.yaml config --quiet
 ```
 
 Son volúmenes externos con nombres explícitos, alojados en el EBS cifrado. Compose fallará si falta alguno; no debe crear silenciosamente una base vacía en una actualización. No eliminar volúmenes ni usar `down -v` o `volume prune` para resolver errores. Al reinstalar, recuperar los originales primero.
@@ -108,7 +108,7 @@ Son volúmenes externos con nombres explícitos, alojados en el EBS cifrado. Com
 ## 5. Base y certificados iniciales
 
 ```bash
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml up -d --no-build --wait db
+docker compose -p sigae -f compose.prod.yaml up -d --no-build --wait db
 ```
 
 En un datadir vacío se crean cuentas privadas y se importa `database/sigae_db_actualizada.sql`, sin personas ni usuarios de acceso. No se cargan inserts institucionales ni se repiten migraciones en cada arranque. En una base existente, ensayar y restaurar el dump lógico en un volumen vacío destinado a esa instalación, y aplicar únicamente cambios pendientes con el cliente administrativo. El SQL nuevo no se ejecuta sobre tablas restauradas.
@@ -118,7 +118,7 @@ Si falla la inicialización, revisar logs y estado parcial; un reinicio no repit
 Con DNS apuntando a EC2, puerto 80 disponible y `app` todavía detenido, obtener el primer certificado:
 
 ```bash
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml --profile tls run --rm --service-ports certbot
+docker compose -p sigae -f compose.prod.yaml --profile tls run --rm --service-ports certbot
 ```
 
 Esta tarea usa el desafío standalone y requiere un dominio público válido. Producción no inicia Apache sin certificado/clave y `SESSION_SECURE=true`. No desplegar certificados autofirmados como solución de producción.
@@ -126,8 +126,8 @@ Esta tarea usa el desafío standalone y requiere un dominio público válido. Pr
 ## 6. Arrancar y verificar
 
 ```bash
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml up -d --no-build --wait
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml ps
+docker compose -p sigae -f compose.prod.yaml up -d --no-build --wait
+docker compose -p sigae -f compose.prod.yaml ps
 ```
 
 `certbot-renew` comprueba renovación cada 12 horas mediante webroot. Apache sirve el desafío HTTP sin redirección; un observador de certificado en `app` comprueba cambios cada cinco minutos y realiza una recarga tras validar configuración. No se monta el socket Docker en estos servicios. Revisar logs y probar renovación con el dominio real antes de aceptar la operación.
@@ -141,7 +141,7 @@ La primera cuenta administrativa se crea explícitamente con el CLI, usando los 
 `backup` programa el dump a las 23:00 de America/Lima; cambiar `SIGAE_BACKUP_HOUR` si corresponde. Conserva siete días de copias diarias y cuatro semanas de copias dominicales, con bloqueo, checksum y manifiesto. Ejecutar y comprobar una primera copia manual:
 
 ```bash
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml run --rm --no-deps backup once
+docker compose -p sigae -f compose.prod.yaml run --rm --no-deps backup once
 ```
 
 El comando muestra el nombre del archivo, no credenciales. MySQL usa una cuenta de respaldo propia; un error SQL o de compresión devuelve fallo y no declara una copia finalizada. Los archivos permanecen en `sigae_backups`, sin acceso HTTP.
@@ -151,9 +151,9 @@ El servicio respalda la base. La configuración y la clave QR deben custodiarse 
 Para ensayar una restauración lógica, usar una base nueva de recuperación cuyo nombre no esté ocupado. Preparar un dump privado verificado, sin apuntar a la base activa:
 
 ```bash
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml cp /ruta/privada/respaldo.sql.gz db:/tmp/sigae-restore.sql.gz
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml exec -T db /opt/sigae/admin-client.sh -e "CREATE DATABASE sigae_restore_check CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml exec -T db bash -o pipefail -c 'gzip -dc /tmp/sigae-restore.sql.gz | /opt/sigae/admin-client.sh sigae_restore_check'
+docker compose -p sigae -f compose.prod.yaml cp /ruta/privada/respaldo.sql.gz db:/tmp/sigae-restore.sql.gz
+docker compose -p sigae -f compose.prod.yaml exec -T db /opt/sigae/admin-client.sh -e "CREATE DATABASE sigae_restore_check CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+docker compose -p sigae -f compose.prod.yaml exec -T db bash -o pipefail -c 'gzip -dc /tmp/sigae-restore.sql.gz | /opt/sigae/admin-client.sh sigae_restore_check'
 ```
 
 El cliente administrativo lee la credencial privada root dentro de `db`, sin imprimirla ni publicarla en argumentos. Verificar esquema, conteos, restricciones, relaciones, fechas y recuperación QR. No ejecutar la suite sobre datos reales. Restaurar producción exige mantenimiento, copia del estado previo y conciliación de asistencias posteriores a la copia elegida.
@@ -166,4 +166,4 @@ Respaldar, cargar la imagen nueva probada, actualizar su referencia y ejecutar `
 
 La única EC2 concentra la interrupción de web y datos. Ante pérdida del host, recuperar EBS o respaldos en una EC2 de reemplazo con el mismo Compose, con una sola base aceptando escrituras. Persistencia y reinicio automático no ofrecen alta disponibilidad.
 
-Verificado localmente: esquema de 22 tablas en MySQL 8.4.13, suite PHP/Node y HTTP, Apache, HTTPS con certificado temporal de prueba, cookie segura, recreación conservando datos/sesión y restauración de un dump ficticio. No se accedió a AWS, no se probaron emisión/renovación pública ni snapshots, y no se migraron datos institucionales. La base y el `.env` originales se conservaron.
+Verificado localmente: esquema de 22 tablas, suite PHP/Node y HTTP, Apache, lectura de un único `.env` y conservación de credenciales. Las verificaciones anteriores incluyeron HTTPS temporal, recreación con persistencia y restauración ficticia. No se accedió a AWS ni se migraron datos institucionales; las credenciales anteriores distintas quedaron bajo claves `LEGACY_*` del `.env` raíz.

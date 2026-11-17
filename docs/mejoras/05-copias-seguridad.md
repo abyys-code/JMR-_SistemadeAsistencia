@@ -13,7 +13,7 @@ El horario predeterminado es 23:00 de America/Lima, configurable con `SIGAE_BACK
 Primera ejecución manual y comprobación:
 
 ```bash
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml run --rm --no-deps backup once
+docker compose -p sigae -f compose.prod.yaml run --rm --no-deps backup once
 ```
 
 El nombre del archivo aparece al terminar. El servicio diario y sus logs deben supervisarse; no se implementó un botón de respaldo/restauración web ni envío de notificaciones externas.

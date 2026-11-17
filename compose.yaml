@@ -6,8 +6,8 @@ services:
       context: .
       dockerfile: docker/mysql/Dockerfile
     environment:
-      MYSQL_DATABASE: ${SIGAE_DB_NAME:-sigae_docker_dev}
-      SIGAE_DB_USER: ${SIGAE_DB_USER:-sigae_app}
+      MYSQL_DATABASE: ${DB_NAME:-sigae_docker_dev}
+      SIGAE_DB_USER: ${DB_USER:-sigae_app}
       MYSQL_INITDB_SKIP_TZINFO: "1"
       TZ: America/Lima
     secrets: [root_password, db_password, backup_password]
@@ -28,8 +28,9 @@ services:
       options: {max-size: 10m, max-file: "3"}
   app:
     build: {context: ., target: development}
-    secrets: [backend_env]
-    environment: {SIGAE_TLS: "off", SIGAE_DEV_ADMIN: "1"}
+    secrets:
+      - {source: backend_env, target: /opt/sigae/private/environment}
+    environment: {SIGAE_TLS: "off", SIGAE_DEV_ADMIN: "1", DB_HOST: db, DB_PORT: "3306"}
     ports: ["127.0.0.1:${SIGAE_BACKEND_PORT:-8000}:80"]
     tmpfs: [/run/sigae]
     volumes:
@@ -98,8 +99,8 @@ services:
       target: production
       args: {VITE_API_URL: "${VITE_API_URL:-/api}"}
     secrets:
-      - {source: test_backend_env, target: backend_env}
-    environment: {SIGAE_TLS: "off"}
+      - {source: backend_env, target: /opt/sigae/private/environment}
+    environment: {SIGAE_TLS: "off", SIGAE_ENV_MODE: test}
     tmpfs: [/run/sigae]
     networks: [test-data]
     depends_on:
@@ -109,8 +110,8 @@ services:
     profiles: [test]
     build: {context: ., target: test-runner}
     secrets:
-      - {source: test_backend_env, target: backend_env}
-    environment: {SIGAE_TEST_ISOLATED: "1", SIGAE_TLS: "off"}
+      - {source: backend_env, target: /opt/sigae/private/environment}
+    environment: {SIGAE_TEST_ISOLATED: "1", SIGAE_TLS: "off", SIGAE_ENV_MODE: test}
     tmpfs: [/run/sigae]
     networks: [test-data]
     depends_on:
@@ -143,11 +144,10 @@ networks:
   data:
   test-data: {internal: true}
 secrets:
-  backend_env: {file: "${SIGAE_PRIVATE_DIR:-./docker/private/development}/backend.env"}
+  backend_env: {file: ./.env}
   db_password: {file: "${SIGAE_PRIVATE_DIR:-./docker/private/development}/db_password"}
   root_password: {file: "${SIGAE_PRIVATE_DIR:-./docker/private/development}/root_password"}
   backup_password: {file: "${SIGAE_PRIVATE_DIR:-./docker/private/development}/backup_password"}
-  test_backend_env: {file: "${SIGAE_TEST_PRIVATE_DIR:-./docker/private/test}/backend.env"}
   test_db_password: {file: "${SIGAE_TEST_PRIVATE_DIR:-./docker/private/test}/db_password"}
   test_root_password: {file: "${SIGAE_TEST_PRIVATE_DIR:-./docker/private/test}/root_password"}
   test_backup_password: {file: "${SIGAE_TEST_PRIVATE_DIR:-./docker/private/test}/backup_password"}

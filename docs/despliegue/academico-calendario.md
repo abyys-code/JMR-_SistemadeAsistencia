@@ -59,7 +59,7 @@ Se añadió únicamente `asignaciones_docentes.finalizado_en DATETIME NULL DEFAU
 
 En MySQL local la migración fue aplicada y se comprobó que las 3 filas originales, proyectando sus columnas anteriores, son idénticas al respaldo. Los conteos institucionales siguen siendo: personas 12, usuarios 4, matrículas 4, asignaciones 3, tutorías 3, calendario 3 y asistencias 3. Las escrituras funcionales de prueba se realizaron únicamente en la base aislada.
 
-Para otra instalación con el esquema oficial y su `backend/.env` configurado:
+Para otra instalación con el esquema oficial y su `.env` configurado:
 
 ```powershell
 C:/xampp/php/php.exe backend/scripts/migrate-academic.php

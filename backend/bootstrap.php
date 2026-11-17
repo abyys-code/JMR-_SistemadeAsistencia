@@ -1,7 +1,5 @@
 <?php
-$rootEnvFile = dirname(__DIR__) . '/.env';
-// The root configuration is authoritative; retain the existing private file as fallback.
-$envFile = is_file($rootEnvFile) ? $rootEnvFile : __DIR__ . '/.env';
+$envFile = dirname(__DIR__) . '/.env';
 if (is_file($envFile)) {
     foreach (file($envFile, FILE_IGNORE_NEW_LINES) as $line) {
         $line = trim($line);

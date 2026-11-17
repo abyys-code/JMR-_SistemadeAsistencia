@@ -2,7 +2,9 @@
 set -eu
 if [ "$(id -u)" = 0 ]; then
     install -d -o root -g www-data -m 0750 /run/sigae
-    install -o root -g www-data -m 0440 /run/secrets/backend_env /run/sigae/backend.env
+    php /opt/sigae/prepare-env.php
+    chown root:www-data /run/sigae/backend-config
+    chmod 0440 /run/sigae/backend-config
     install -d -o www-data -g www-data -m 0700 \
         /var/www/sigae/backend/storage/sessions /var/lib/sigae/tmp /var/lib/sigae/uploads
 fi

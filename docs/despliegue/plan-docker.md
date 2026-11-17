@@ -25,7 +25,7 @@ La arquitectura definitiva es una sola EC2 con todos los servicios en contenedor
 | Vite | Puerto 3000; proxy `/api` configurable con `VITE_API_PROXY_TARGET`. | Escuchar en `0.0.0.0` dentro del contenedor y dirigir el proxy al servicio PHP. |
 | Cliente HTTP | `VITE_API_URL=/api`, cookies incluidas y cabecera CSRF. | Mantener interfaz y API bajo el mismo origen para el navegador. |
 | Backend | PHP >= 8.1; Composer declara extensiones, sin paquetes externos requeridos. `bootstrap.php` dispone de autoload propio. | Composer no necesita ejecutarse para arrancar la aplicación actual. |
-| Configuración | `bootstrap.php` prioriza variables del proceso, después `.env` raíz y, si este no existe, `backend/.env`. | Unificar la plantilla y mantener el secret Docker sin copiar archivos privados al build. |
+| Configuración | PHP, Vite y Compose leen exclusivamente el `.env` raíz. | Una única plantilla `.env.example`; secrets SQL derivados y excluidos del build. |
 | Conexión SQL | PDO, `utf8mb4` y zona horaria `-05:00` en cada conexión. | Mantener configuración y conectar con `DB_HOST=db` en la red interna Docker. |
 | Sesiones | Archivos en `backend/storage/sessions`; cookies HttpOnly y SameSite=Lax. | Usar almacenamiento persistente privado y permisos para el usuario de PHP. |
 | Límite de login | Archivos con `flock` en `sys_get_temp_dir()`. | Proporcionar una ruta temporal estable y escribible; conservar contadores al recrear el contenedor. |
@@ -128,9 +128,9 @@ El `Dockerfile` tendrá etapas para compilación frontend, runtime PHP, desarrol
 
 Las variables `VITE_*` utilizadas por el cliente se incorporan al compilado; solo contendrán configuración pública. Cambiar variables del contenedor después de compilar no modifica ese JavaScript. [Variables de Vite](https://vite.dev/guide/env-and-mode).
 
-`docker/setup.mjs` genera configuración privada independiente sin leer el `.env` actual. El secret de backend se monta como solo lectura y el arranque lo prepara en tmpfs con permisos root:www-data 0440, enlazado desde `backend/.env`; su lector existente sigue intacto. Las contraseñas SQL también se preparan en tmpfs para el usuario MySQL. Los secrets de Compose son archivos montados: proteger sus fuentes y excluirlos de Git y del build. [Secrets de Compose](https://docs.docker.com/compose/how-tos/use-secrets/).
+`docker/setup.mjs` completa únicamente el `.env` raíz, conserva secretos y deriva los archivos SQL para Compose. El backend recibe el mismo `.env` mediante un secret de solo lectura; `docker/prepare-env.php` filtra únicamente sus variables a tmpfs root:www-data 0440, enlazado desde el `.env` raíz del contenedor. Los secretos SQL administrativos no llegan a www-data. [Secrets de Compose](https://docs.docker.com/compose/how-tos/use-secrets/).
 
-El lector de `bootstrap.php` admite el `.env` central y mantiene el archivo privado anterior como alternativa; las variables del proceso conservan prioridad. La conexión PDO no cambió y Docker sigue utilizando su secret privado con `DB_HOST=db`. Vite lee la misma configuración central para ejecución nativa y solo expone `VITE_*`. Mantener la clave QR al recrear contenedores y custodiar una copia cifrada de recuperación.
+PHP y Vite leen exclusivamente el `.env` raíz; las variables del proceso tienen prioridad. Compose adapta la conexión local a `db:3306`, y el perfil test selecciona credenciales `SIGAE_TEST_*` de ese mismo archivo para `db-test`. Vite solo expone `VITE_*`. Conservar la clave QR al recrear contenedores y custodiar su recuperación.
 
 ### Persistencia y permisos
 
@@ -195,7 +195,7 @@ Los archivos Docker y de configuración siguientes están implementados. Las fil
 | `docker/backup/` | Crear cliente, programación, dump consistente, retención y manifiestos de recuperación. |
 | `docker/test/` | Crear orquestación secuencial y comprobaciones del entorno de pruebas. |
 | `docker/healthcheck.php` | Crear comprobación interna de conexión y preparación del esquema. |
-| `backend/bootstrap.php` | Priorizar `.env` raíz y conservar la lectura privada anterior como alternativa compatible. |
+| `backend/bootstrap.php` | Leer exclusivamente el `.env` raíz con prioridad para variables del proceso. |
 | `backend/scripts/init-qr-key.php` | Generar la clave solo si falta en la configuración privada activa, conservando claves existentes. |
 | `backend/config/database.php` | Conservar PDO y zona horaria; usar `DB_HOST=db`, sin cambios previstos. |
 | `backend/app/Core/Response.php` | Conservar CSRF 419 bajo Apache mediante frase de estado explícita; sin cambiar su validación. |
@@ -217,7 +217,7 @@ En principio no se requieren cambios en páginas, modelos ni reglas de asistenci
 - Ejecutar `npm test` en `test-runner`, con un MySQL exclusivo y una base inicial también de pruebas. La suite crea después su base `sigae_test_updates_...`.
 - Ejecutar `backend/tests/system-updates-http.mjs` después de generar el fixture, usando el servidor PHP interno y `SIGAE_TEST_URL` correspondiente.
 - Limitar las credenciales del ejecutor a bases con el prefijo de pruebas, incluyendo el permiso para crearlas. La cuenta web de producción no recibirá esos permisos.
-- Validar host y nombre de base antes de arrancar la suite. No montar el `.env` de la instalación actual ni permitir conexión a `sigae_db`, al MySQL del equipo o al contenedor de producción.
+- Validar host y nombre de base antes de ejecutar la suite. El runner solo recibe la configuración de pruebas filtrada del `.env` raíz y se conecta a `db-test`; nunca a `sigae_db`, al MySQL nativo o a producción.
 - Detener el subproceso PHP al finalizar, incluso si una prueba falla. Cualquier limpieza de bases o volúmenes se limitará al proyecto de pruebas identificado.
 
 ### Aplicación y operación
@@ -253,25 +253,25 @@ Detener servicios conservará sus volúmenes. El borrado de volúmenes será una
 
 ## 11. Flujo de ejecución
 
-Preparar primero cada entorno con `node docker/setup.mjs --env development|test|production`, según las opciones de la guía. Los archivos Compose ya existen; el helper conserva los secretos al repetirse. Producción exige dominio, certificados y volúmenes externos previamente preparados.
+Preparar el `.env` raíz con `node docker/setup.mjs`. Las pruebas se configuran en el mismo archivo bajo `SIGAE_TEST_*`; producción se prepara en otro checkout con `--env production`. El helper conserva secretos al repetirse. Producción exige dominio, certificados y volúmenes externos preparados.
 
 ```powershell
 # Desarrollo local
-docker compose --env-file .env.docker.local up -d --build
+docker compose up -d --build
 
 # Pruebas en un proyecto independiente
-docker compose --env-file .env.docker.test.local -p sigae-tests --profile test run --build --rm test-runner
-docker compose --env-file .env.docker.test.local -p sigae-tests --profile test down
+docker compose -p sigae-tests --profile test run --build --rm test-runner
+docker compose -p sigae-tests --profile test down
 
 # Detener el entorno local conservando datos
-docker compose --env-file .env.docker.local down
+docker compose down
 
 # Validar la configuración de producción preparada, sin desplegar
-docker compose --env-file .env.docker.prod.local -f compose.prod.yaml config --quiet
+docker compose -f compose.prod.yaml config --quiet
 ```
 
 ## 12. Límites de esta revisión
 
 Se inspeccionaron código, manifiestos, configuración de ejemplo, esquema, migraciones, pruebas y el análisis de despliegue existente. Se verificaron las herramientas locales y la respuesta del motor Docker, y se consultó documentación oficial para las decisiones de configuración.
 
-No se leyó el contenido de `backend/.env` ni se consultaron datos institucionales. Se construyeron imágenes y se ejecutaron `npm test`, la suite HTTP y comprobaciones de Apache con MySQL exclusivo de pruebas. También se validaron desarrollo Vite, HTTPS local con certificado temporal, recreación conservando datos/sesión y restauración de un dump ficticio. No se creó infraestructura AWS ni se migraron datos reales. Capacidad de EC2, certificados públicos, snapshots y custodia fuera del volumen operativo requieren validación en destino.
+La configuración privada se consolidó en el `.env` raíz, conservando las credenciales y claves QR; las anteriores distintas permanecen bajo claves `LEGACY_*` para recuperación. Las pruebas se ejecutan con datos ficticios y MySQL aislado. No se creó infraestructura AWS ni se migraron datos reales. Capacidad de EC2, certificados públicos y recuperación en destino siguen pendientes.

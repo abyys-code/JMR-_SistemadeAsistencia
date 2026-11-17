@@ -12,6 +12,6 @@ try {
     foreach ($stmt->fetchAll() as $row) echo $row['nombre'] . ': ' . $row['cuentas'] . " cuentas habilitadas\n";
     echo "Conexión PDO y tablas disponibles. No se modificaron datos.\n";
 } catch (Throwable $e) {
-    fwrite(STDERR, "No se pudo comprobar MySQL. Configura backend/.env, activa MySQL en XAMPP y confirma que el esquema esté importado.\n");
+    fwrite(STDERR, "No se pudo comprobar MySQL. Revisa el .env de la raíz, la conexión MySQL y el esquema importado.\n");
     exit(1);
 }

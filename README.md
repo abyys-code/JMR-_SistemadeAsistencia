@@ -8,16 +8,16 @@ El despliegue definitivo utiliza **una única Amazon EC2 Linux con Docker Compos
 
 Requiere Docker Engine/Desktop con contenedores Linux y Docker Compose. Desde la raíz:
 
-La única plantilla es [`.env.example`](.env.example) en la raíz. El generador de Docker extrae de ella los valores base de cada entorno y mantiene separados sus secretos; no reemplaza configuraciones privadas ya existentes.
+La única configuración editable es `.env` en la raíz y su única plantilla es [`.env.example`](.env.example). PHP, Vite y Compose leen ese archivo. El generador completa secretos vacíos y conserva las contraseñas y claves QR; `docker/private/` contiene únicamente artefactos SQL derivados para Compose.
 
 Hay dos archivos Compose independientes: `compose.yaml` para desarrollo local y `compose.prod.yaml` para producción en EC2. Las pruebas se incluyen en el perfil opcional `test` del archivo local.
 
 ```powershell
 node docker/setup.mjs --env development
-docker compose --env-file .env.docker.local up -d --build
+docker compose up -d --build
 ```
 
-Abre [SIGAE local](http://localhost:3000). Si la base local no tiene cuentas, se crea el administrador `admin` con contraseña `12345678`. Al reiniciar no se cambia ninguna cuenta existente. Esta cuenta es exclusiva de desarrollo; cambia su contraseña si el equipo es compartido. Los secretos generados quedan en `docker/private/development/`, ignorados por Git y excluidos del build; no se lee ni modifica el `backend/.env` existente. Repetir la preparación conserva las credenciales.
+Abre [SIGAE local](http://localhost:3000). Si la base local no tiene cuentas, se crea `admin` con contraseña `12345678`. El arranque no modifica cuentas existentes; esta cuenta predeterminada es exclusiva de desarrollo. Para conectar un cliente SQL usa `DB_NAME`, `DB_USER` y `DB_PASS` del `.env` raíz, host `127.0.0.1` y puerto `3307`. No editar manualmente los artefactos de `docker/private/`.
 
 | Servicio local | Acceso desde el host | Variable del puerto |
 | --- | --- | --- |
@@ -25,22 +25,22 @@ Abre [SIGAE local](http://localhost:3000). Si la base local no tiene cuentas, se
 | Backend | `http://localhost:8000/api` | `SIGAE_BACKEND_PORT` |
 | MySQL | `127.0.0.1:3307` | `SIGAE_DB_PORT` |
 
-Los puertos se publican solo en localhost y se ajustan en `.env.docker.local`. Dentro de Docker se conservan `app:80` y `db:3306`.
+Los puertos se publican solo en localhost y se ajustan en `.env`. Dentro de Docker se conservan `app:80` y `db:3306`.
 
 ```powershell
 # Suite completa PHP/Node, HTTP y Apache, con MySQL exclusivo de pruebas
 node docker/setup.mjs --env test
-docker compose --env-file .env.docker.test.local -p sigae-tests --profile test run --build --rm test-runner
-docker compose --env-file .env.docker.test.local -p sigae-tests --profile test down
+docker compose -p sigae-tests --profile test run --build --rm test-runner
+docker compose -p sigae-tests --profile test down
 
 # Detener desarrollo conservando los datos
-docker compose --env-file .env.docker.local down
+docker compose down
 ```
 
 Producción usa `compose.prod.yaml`, HTTPS obligatorio, certificados con renovación, MySQL sin puerto publicado y volúmenes externos con nombres fijos. La guía explica preparación, alta inicial, respaldo y recuperación. No ejecutar limpiezas de volúmenes ni la suite de pruebas contra producción.
 
 - Instalación: `npm run install:frontend`. Desarrollo: `npm run dev`; compilación: `npm run build`.
-- API local: `php -S 127.0.0.1:8000 -t backend/public backend/public/index.php`. Sin Docker, copia `.env.example` como `.env` en la raíz y completa conexión y clave QR; PHP y Vite leen ese archivo. Si todavía no existe, se conservan los archivos privados anteriores de `backend/` y `frontend/` como alternativa compatible. Las variables del proceso tienen prioridad y solo `VITE_*` se expone al frontend.
+- API local: `php -S 127.0.0.1:8000 -t backend/public backend/public/index.php` (detener antes `app` si ocupa ese puerto). PHP y Vite leen exclusivamente el `.env` raíz. Las variables del proceso tienen prioridad y solo `VITE_*` se expone al frontend. `DB_HOST=127.0.0.1` y `DB_PORT=3307` conectan PHP nativo al MySQL Docker; Compose adapta esa conexión a `db:3306`.
 - PHP 8.1+ requiere PDO MySQL, mbstring, ZIP, SimpleXML, zlib e iconv; los requisitos están en `backend/composer.json`.
 - Instalación nueva: selecciona una base **vacía** e importa `database/sigae_db_actualizada.sql`; no ejecutarlo sobre la base institucional existente. Incluye los niveles/grados fijos y roles, sin cuentas ni datos personales.
 - Actualización existente: `database/migrations/20261027_simplificacion.sql` contiene los cambios separados, instrucciones y precauciones. Se probó con datos ficticios; no se aplicó sobre `sigae_db`. Requiere también `20261016_asignaciones_finalizacion.sql` si la instalación todavía no tiene esa columna.

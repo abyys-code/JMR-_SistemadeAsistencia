@@ -57,8 +57,8 @@ Después de implementar los archivos Docker, comprobar dentro de la imagen:
 
 ```bash
 # Configuración privada preparada; no imprime secretos.
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml config --quiet
-docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml run --rm --no-deps app apache2ctl configtest
+docker compose -p sigae -f compose.prod.yaml config --quiet
+docker compose -p sigae -f compose.prod.yaml run --rm --no-deps app apache2ctl configtest
 ```
 
 La comprobación no certifica conexión SQL ni funcionamiento HTTP. MySQL debe estar en la red Docker interna sin publicar 3306, con su volumen externo en EBS cifrado; sesiones/temporales y respaldos tendrán almacenamiento privado persistente.

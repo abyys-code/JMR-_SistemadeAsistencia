@@ -96,7 +96,7 @@ Las cuentas aleatorias del entorno aislado se deshabilitan con close-fixture.php
 
 ## Ejecución y repetición de pruebas
 
-La aplicación normal sigue los comandos y configuración de fase-1.md: backend/.env para MySQL; PHP:8000; frontend:3000 con proxy. Ya hay conexión local configurada. Antes de dar altas reales necesitas crear los años, niveles, grados y secciones institucionales mediante un procedimiento autorizado; esta entrega no implementa su CRUD ni inventa registros para hacer funcionar los selectores.
+La aplicación normal sigue los comandos y configuración de fase-1.md: .env para MySQL; PHP:8000; frontend:3000 con proxy. Ya hay conexión local configurada. Antes de dar altas reales necesitas crear los años, niveles, grados y secciones institucionales mediante un procedimiento autorizado; esta entrega no implementa su CRUD ni inventa registros para hacer funcionar los selectores.
 
 Las siguientes pruebas crean una base aislada nueva; el usuario MySQL necesita CREATE DATABASE. No reutilizan ni limpian la base institucional:
 

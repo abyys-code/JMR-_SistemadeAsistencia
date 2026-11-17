@@ -101,7 +101,7 @@ La respuesta de guardado devuelve la cantidad de registros modificados. Seleccio
 
 ## Ejecución
 
-Utiliza el `backend/.env` y la conexión PDO existentes, sin nuevas credenciales. Esta fase no requiere ejecutar migraciones. La instalación debe tener aplicada la migración académica previa `finalizado_en`, que ya existe en MySQL local.
+Utiliza el `.env` y la conexión PDO existentes, sin nuevas credenciales. Esta fase no requiere ejecutar migraciones. La instalación debe tener aplicada la migración académica previa `finalizado_en`, que ya existe en MySQL local.
 
 Desde la raíz, en una terminal:
 

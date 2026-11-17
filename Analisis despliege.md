@@ -26,7 +26,7 @@ Esta decisión reemplaza las propuestas anteriores de alojamiento. La computador
 
 Cámara, audios y decodificación QR se ejecutan en el navegador. El contenedor no necesita cámara, GPU, Chromium ni LibreOffice. Node/npm se utilizarán para construcción, desarrollo y pruebas; en producción se servirán archivos estáticos.
 
-`backend/bootstrap.php` ya puede leer un `.env` privado sin sobrescribir variables del proceso. Un secret privado de solo lectura se instala al arrancar en un tmpfs, con permisos root:www-data 0440, y `backend/.env` enlaza a esa copia en memoria. Así PHP puede leerlo aunque el archivo fuente sea 0600, sin escribir en el `.env` del equipo. PDO utiliza `DB_HOST=db` sin cambios en la conexión.
+`backend/bootstrap.php` ya puede leer un `.env` privado sin sobrescribir variables del proceso. Un secret privado de solo lectura se instala al arrancar en un tmpfs, con permisos root:www-data 0440, y el `.env` raíz del contenedor enlaza a esa copia en memoria. Así PHP puede leerlo aunque el archivo fuente sea 0600, sin escribir en el `.env` del equipo. PDO utiliza `DB_HOST=db` sin cambios en la conexión.
 
 ## 3. Diagrama de producción
 

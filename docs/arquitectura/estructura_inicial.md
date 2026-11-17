@@ -8,7 +8,7 @@ Este documento, originalmente dedicado al scaffold inicial, refleja la organizac
 
 ## Aplicación operativa
 
-La plantilla actual es únicamente `.env.example` en la raíz; los componentes ya no mantienen ejemplos separados. Los archivos privados existentes se conservan como alternativa compatible mientras no se configure un `.env` central.
+La única configuración actual es `.env` en la raíz y la única plantilla es `.env.example`. PHP, Vite y Compose leen el archivo central; no hay archivos de entorno por componente.
 
 ```text
 frontend/
@@ -48,7 +48,7 @@ frontend/
     │   └── userService.js
     ├── styles/main.css
     └── utils/
-        ├── constants.js
+        ├── formatDate.js
         ├── escapeHtml.js
         └── validators.js
 

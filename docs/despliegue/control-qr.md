@@ -48,7 +48,7 @@ Se permite preparar el identificador de un estudiante activo independientemente 
 C:/xampp/php/php.exe backend/scripts/init-qr-key.php
 ```
 
-El script añade una clave aleatoria `QR_TOKEN_KEY` únicamente al `backend/.env` local cuando falta. Nunca la muestra, no modifica credenciales MySQL y conserva una clave válida existente. Ya fue ejecutado en el entorno local. No se debe incluir la clave en Git, en el frontend ni en archivos públicos.
+El script añade una clave aleatoria `QR_TOKEN_KEY` únicamente al `.env` local cuando falta. Nunca la muestra, no modifica credenciales MySQL y conserva una clave válida existente. Ya fue ejecutado en el entorno local. No se debe incluir la clave en Git, en el frontend ni en archivos públicos.
 
 En EC2 + Docker conservar **la misma clave junto con una copia protegida del respaldo de MySQL**. Se suministrará en el `.env` privado montado como solo lectura en `app`, independiente de la imagen. No ejecutar una rotación rutinaria al actualizar/desplegar. Una clave distinta impide recuperar las tarjetas anteriores; el sistema lo informa, en vez de inventar una nueva. Los códigos emitidos que sigan activos conservan su validación por hash hasta que se desactiven/regeneren explícitamente.
 
@@ -114,7 +114,7 @@ Se cargan de forma diferida cuando se necesita generar la imagen o iniciar la c�
 | `frontend/src/router/index.js` | Vista independiente y limpieza al navegar/logout |
 | `frontend/src/router/routes.js` | Conectar la ruta existente `#/control-qr` |
 | `frontend/package.json`, `frontend/package-lock.json` | Bibliotecas específicas de QR |
-| `backend/.env` local, no versionado | Añadir la clave privada; conserva las demás variables |
+| `.env` local, no versionado | Añadir la clave privada; conserva las demás variables |
 
 No se eliminaron archivos de aplicación ni se modificaron README, esquema SQL, tablas, columnas, prototipos, estilos comunes o dependencias de la raíz.
 
@@ -141,7 +141,7 @@ Gestión recibe `revision` y, para regenerar/desactivar, `motivo`. El POST de in
 
 Los comandos locales siguientes corresponden a la fase funcional original. La publicación definitiva seguirá la [guía EC2 + Docker](guia_ec2_docker.md), con Apache/PHP y MySQL en la misma EC2, volúmenes persistentes y HTTPS. Las pruebas históricas no constituyen certificación de ese despliegue.
 
-Con MySQL y `backend/.env` ya configurados:
+Con MySQL y `.env` ya configurados:
 
 ```powershell
 C:/xampp/php/php.exe backend/scripts/init-qr-key.php
