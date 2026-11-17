@@ -74,18 +74,14 @@ El ejecutor iniciará el servidor PHP de fixtures como subproceso después de ge
 ### Producción
 
 ```text
-Navegador: https://dominio
-  -> única EC2 Linux, Docker Compose
-       app: Apache + frontend compilado + PHP
-         /api/* -> backend/public/index.php
-         db:3306 -> db: MySQL, red Docker interna
-       backup: cliente MySQL y programación de copias
-       volúmenes persistentes -> EBS cifrado
+Navegador: https://jmr.yumito.fun
+  -> Cloudflare -> túnel cifrado saliente
+  -> EC2: cloudflared -> app:80 (Apache + frontend + PHP)
+       app -> db:3306 (MySQL privado)
+       backup -> db; volúmenes persistentes -> EBS
 ```
 
-`compose.prod.yaml` será autónomo: declarará `app`, `db`, `backup`, redes y volúmenes de producción. Solo `app` publicará 80/443. `db` estará en una red `internal: true`, sin publicar 3306. Apache terminará HTTPS con certificados persistentes montados como solo lectura; la renovación se ejecutará mediante una tarea de utilidades en la misma EC2 y recarga de Apache.
-
-Esta primera versión mantendrá una sola instancia PHP, coherente con las sesiones y los bloqueos en archivos actuales. Escalar a varias réplicas requiere otro diseño de almacenamiento compartido.
+`compose.prod.yaml` incluye `cloudflared`, `app`, `db` y `backup`. Ningún servicio publica puertos en el host. La ruta pública se configura en Cloudflare hacia `http://app:80`. El token se monta como secret y la cookie de sesión exige HTTPS.
 
 ## 4. Imágenes y construcción
 
@@ -180,7 +176,7 @@ Se distinguirán la respuesta HTTP y la disponibilidad de datos: `/api/health` e
 
 ## 8. Archivos de implementación
 
-Los archivos Docker y de configuración siguientes están implementados. Las filas relativas a bootstrap y conexión indican código conservado. Se añadieron además `docker/setup.mjs`, las tareas de certificados, el cliente SQL administrativo y la comprobación local TLS.
+Los archivos Docker y de configuración siguientes están implementados. Las filas relativas a bootstrap y conexión indican código conservado. Se añadieron además `docker/setup.mjs`, el túnel Cloudflare, el cliente SQL administrativo y la comprobación local TLS anterior.
 
 | Archivo o carpeta | Acción prevista |
 | --- | --- |
@@ -189,7 +185,7 @@ Los archivos Docker y de configuración siguientes están implementados. Las fil
 | `compose.yaml` | Entorno local con `frontend`, `app` y `db`, puertos del host publicados y perfil opcional de pruebas aisladas. |
 | `compose.prod.yaml` | Crear configuración autónoma con `app`, `db`, `backup`, redes y volúmenes externos en una EC2. |
 | `.env.example` | Única plantilla raíz para backend, frontend y generación Docker; sin secretos reales. |
-| `docker/apache/` | Crear VirtualHosts para API de desarrollo y aplicación compilada; configuración HTTPS de producción. |
+| `docker/apache/` | Crear VirtualHosts para API de desarrollo y aplicación compilada; acceso HTTP interno desde cloudflared. |
 | `docker/php/` | Crear ajustes de PHP, temporales, uploads y OPcache. |
 | `docker/mysql/` | Crear configuración e inicialización diferenciada de desarrollo, pruebas y producción. |
 | `docker/backup/` | Crear cliente, programación, dump consistente, retención y manifiestos de recuperación. |
@@ -228,7 +224,7 @@ En principio no se requieren cambios en páginas, modelos ni reglas de asistenci
 - Comprobar cámara, audio, registro QR y sincronización offline en un navegador. El acceso desde otro dispositivo mediante una IP HTTP de la LAN requiere resolver HTTPS para cámara y Service Worker.
 - Recrear el contenedor local y comprobar que la base, sesiones y contadores requeridos permanecen. Un reinicio no debe volver a ejecutar el esquema.
 - Confirmar que `.env`, `.git`, SQL, sesiones y tests no son accesibles por HTTP y que no hay secretos incorporados en las capas de imagen.
-- Comprobar acceso local a frontend `3000`, backend `8000` y MySQL `3307`, sin publicar en interfaces de la LAN. En producción, comprobar que MySQL no publica puertos y que HTTPS y la renovación funcionan.
+- Comprobar acceso local a frontend `3000`, backend `8000` y MySQL `3307`, sin publicar en interfaces de la LAN. En producción, comprobar que MySQL no publica puertos y que el túnel y HTTPS público funcionan.
 - Reiniciar EC2 de forma controlada y verificar que los servicios recuperan los mismos volúmenes, datos y configuración privada.
 - Ensayar respaldo/restauración independiente y medir importación, reportes y consultas QR antes de asignar capacidad al servidor.
 
@@ -253,7 +249,7 @@ Detener servicios conservará sus volúmenes. El borrado de volúmenes será una
 
 ## 11. Flujo de ejecución
 
-Preparar el `.env` raíz con `node docker/setup.mjs`. Las pruebas se configuran en el mismo archivo bajo `SIGAE_TEST_*`; producción se prepara en otro checkout con `--env production`. El helper conserva secretos al repetirse. Producción exige dominio, certificados y volúmenes externos preparados.
+Preparar el `.env` raíz con `node docker/setup.mjs`. Las pruebas se configuran en el mismo archivo bajo `SIGAE_TEST_*`; producción se prepara en otro checkout con `--env production`. El helper conserva secretos al repetirse. Producción exige dominio, túnel, token y volúmenes externos preparados.
 
 ```powershell
 # Desarrollo local

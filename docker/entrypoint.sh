@@ -24,8 +24,8 @@ if [ "${1:-}" = apache2-foreground ]; then
             a2ensite sigae-https >/dev/null
             /bin/sh /opt/sigae/watch-certificate.sh &
             ;;
-        off) ;;
-        *) echo 'SIGAE_TLS must be on or off.' >&2; exit 1 ;;
+        off|tunnel) ;;
+        *) echo 'SIGAE_TLS must be on, off or tunnel.' >&2; exit 1 ;;
     esac
     apache2ctl configtest
 fi

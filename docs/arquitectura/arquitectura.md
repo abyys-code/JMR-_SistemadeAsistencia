@@ -117,7 +117,7 @@ Los prototipos Figma/React y sus configuraciones se retiraron. La raíz delega l
 
 Una EC2 Linux alojará todos los servicios: `app` reúne Apache, frontend compilado y PHP MVC; `db` ejecuta MySQL; `backup` realiza copias programadas. Node y Vite se utilizan en la etapa Docker de compilación; el runtime conserva el resultado completo de `frontend/dist/`, incluidos branding, audios y recursos offline.
 
-Apache publicará HTTPS y `/api` bajo un mismo dominio. `app` y `db` se comunicarán mediante `db:3306` en una red Docker interna; MySQL no publicará puertos en EC2. La configuración privada se montará como solo lectura usando el lector `.env` existente, sin modificaciones de lógica de negocio.
+Cloudflare publicará `https://jmr.yumito.fun` por un túnel saliente hacia Apache en la red Docker; la interfaz y `/api` comparten dominio. `app` y `db` se comunicarán mediante `db:3306` en una red Docker interna; MySQL no publicará puertos en EC2. La configuración privada se montará como solo lectura usando el lector `.env` existente, sin modificaciones de lógica de negocio.
 
 MySQL, sesiones, contadores de login y respaldos utilizarán volúmenes con nombres estables, externos al ciclo de vida de Compose y alojados en EBS cifrado. Verificar `DeleteOnTermination=false`, respaldos consistentes, snapshots y restauración aislada. Una sola instancia es un punto común de interrupción, por lo que persistencia y reinicio automático no equivalen a alta disponibilidad.
 

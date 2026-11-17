@@ -11,6 +11,6 @@ if (!in_array(getenv('DB_HOST'), ['db','db-test'], true)
     || !preg_match('/^[a-f0-9]{64}$/D', getenv('QR_TOKEN_KEY') ?: '')) {
     fwrite(STDERR, "Invalid Docker database destination or persistent QR key.\n"); exit(1);
 }
-if (getenv('SIGAE_TLS') === 'on' && getenv('SESSION_SECURE') !== 'true') {
+if (in_array(getenv('SIGAE_TLS'), ['on','tunnel'], true) && getenv('SESSION_SECURE') !== 'true') {
     fwrite(STDERR, "Production requires SESSION_SECURE=true.\n"); exit(1);
 }

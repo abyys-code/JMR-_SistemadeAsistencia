@@ -70,6 +70,9 @@ try{
   assert.equal(prod.DB_NAME,'sigae_prod');
   assert.equal(prod.SESSION_SECURE,'true');
   assert.equal(prod.APP_URL,'https://config.example.org');
+  await writeFile(path.join(production,'.env'),(await readFile(path.join(production,'.env'),'utf8')).replace(/^CLOUDFLARE_TUNNEL_TOKEN=.*$/m,'CLOUDFLARE_TUNNEL_TOKEN=TEST_TOKEN_123'));
+  assert.equal(setup(['--env','production'],production).status,0);
+  assert.equal(await readFile(path.join(production,'docker/private/production/tunnel_token'),'utf8'),'TEST_TOKEN_123');
   console.log('PASS: root-only environment, process precedence, Vite secret filtering, preserved secrets, test isolation, drift detection and production setup.');
 }finally{
   await rm(fixture,{recursive:true,force:true});

@@ -7,7 +7,7 @@ import {parseEnv} from 'node:util';
 const args=process.argv.slice(2);
 const flag=name=>{const i=args.indexOf(name);return i<0?null:args[i+1];};
 if(args.includes('--help')){
-  console.log('node docker/setup.mjs [--env development|test|production] [--domain example.org --email admin@example.org --new-installation | --qr-key-file /private/qr-key]');
+  console.log('node docker/setup.mjs [--env development|test|production] [--domain example.org --new-installation | --qr-key-file /private/qr-key]');
   process.exit(0);
 }
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -31,9 +31,7 @@ if(!original){
 }
 if(prod){
   config.SIGAE_DOMAIN=flag('--domain')||config.SIGAE_DOMAIN;
-  config.ACME_EMAIL=flag('--email')||config.ACME_EMAIL;
-  if(!/^(?=.{1,253}$)[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*\.[a-zA-Z]{2,}$/.test(config.SIGAE_DOMAIN)
-    || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.ACME_EMAIL))throw new Error('Production requires a domain and email in the root .env or CLI flags.');
+  if(!/^(?=.{1,253}$)[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*\.[a-zA-Z]{2,}$/.test(config.SIGAE_DOMAIN))throw new Error('Production requires a valid domain in the root .env or CLI flags.');
   config.APP_URL=`https://${config.SIGAE_DOMAIN}`;
   if(config.SESSION_SECURE!=='true')throw new Error('Production requires SESSION_SECURE=true.');
 }
@@ -76,5 +74,9 @@ if(content!==original)await writeFile(envPath,content,{mode:0o600});
 for(const target of targets){
   await mkdir(target.directory,{recursive:true,mode:0o700});
   await writeFile(target.file,target.value,{mode:0o600});
+}
+if(prod&&config.CLOUDFLARE_TUNNEL_TOKEN){
+  if(!/^[A-Za-z0-9_+\/=-]+$/.test(config.CLOUDFLARE_TUNNEL_TOKEN))throw new Error('Invalid Cloudflare Tunnel token.');
+  await writeFile(path.join(path.resolve(root,config.SIGAE_PRIVATE_DIR),'tunnel_token'),config.CLOUDFLARE_TUNNEL_TOKEN,{mode:0o600});
 }
 console.log('Root .env prepared; SQL secret artifacts synchronized. Existing credentials and QR keys were preserved.');

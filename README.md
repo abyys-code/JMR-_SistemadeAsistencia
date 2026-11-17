@@ -37,7 +37,7 @@ docker compose -p sigae-tests --profile test down
 docker compose down
 ```
 
-Producción usa `compose.prod.yaml`, HTTPS obligatorio, certificados con renovación, MySQL sin puerto publicado y volúmenes externos con nombres fijos. La guía explica preparación, alta inicial, respaldo y recuperación. No ejecutar limpiezas de volúmenes ni la suite de pruebas contra producción.
+Producción usa `compose.prod.yaml`, Cloudflare Tunnel para `jmr.yumito.fun`, HTTPS público, MySQL sin puerto publicado y volúmenes externos con nombres fijos. La guía explica preparación, alta inicial, respaldo y recuperación. No ejecutar limpiezas de volúmenes ni la suite de pruebas contra producción.
 
 - Instalación: `npm run install:frontend`. Desarrollo: `npm run dev`; compilación: `npm run build`.
 - API local: `php -S 127.0.0.1:8000 -t backend/public backend/public/index.php` (detener antes `app` si ocupa ese puerto). PHP y Vite leen exclusivamente el `.env` raíz. Las variables del proceso tienen prioridad y solo `VITE_*` se expone al frontend. `DB_HOST=127.0.0.1` y `DB_PORT=3307` conectan PHP nativo al MySQL Docker; Compose adapta esa conexión a `db:3306`.

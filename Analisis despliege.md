@@ -32,10 +32,13 @@ Cámara, audios y decodificación QR se ejecutan en el navegador. El contenedor 
 
 ```mermaid
 flowchart TB
-    U["Navegadores: administrador, auxiliar y docentes"] -->|HTTPS 443| APP
+    U["Navegadores"] -->|HTTPS| CF["Cloudflare: jmr.yumito.fun"]
+    CF <-->|"Túnel cifrado saliente"| TUN
+    TUN -->|"http://app:80 en red Docker"| APP
     subgraph AWS["AWS: VPC y una subred pública"]
         subgraph EC2["Única EC2 Linux: Docker Engine + Compose"]
             subgraph WEB["Red Docker de entrada"]
+                TUN["cloudflared en EC2"]
                 APP["app: Apache + frontend compilado + PHP MVC"]
             end
             subgraph DATA["Red Docker interna de datos"]
@@ -61,7 +64,8 @@ flowchart TB
 
 | Servicio | Responsabilidad | Configuración operativa |
 | --- | --- | --- |
-| `app` | Frontend compilado, HTTPS y API PHP. | Imagen inmutable, certificados/configuración privados de solo lectura y volúmenes de sesiones/temporales. Publica únicamente 80/443. |
+| `app` | Frontend compilado y API PHP en Apache. | Acceso interno HTTP desde cloudflared; sin puertos publicados. |
+| `cloudflared` | Túnel saliente gestionado por Cloudflare. | Expone `jmr.yumito.fun` mediante el túnel y un token privado. |
 | `db` | Única base MySQL operativa. | Imagen oficial con revisión/digest fijados, volumen persistente y usuario de aplicación limitado. |
 | `backup` | Dump lógico programado y manifiesto de recuperación. | Cliente compatible, credencial propia, bloqueo de ejecuciones y almacenamiento privado. Sin acceso al socket Docker. |
 
@@ -80,7 +84,7 @@ Desarrollo y pruebas tendrán archivos Compose, credenciales, redes y volúmenes
 | Margen de memoria | Si aplicación, MySQL, backups y sistema no caben con holgura, aumentar la misma EC2 a 4 GiB. |
 | Disco | 40 GiB gp3 cifrados inicialmente, incluyendo SO, imágenes, base, sesiones, logs y espacio para respaldos. Ajustar al inventario real. |
 | Conservación del disco | Verificar `DeleteOnTermination=false` en el EBS que guarda los volúmenes; habilitar protección de terminación. |
-| Entrada pública | Dominio estable con HTTPS y una IPv4 presupuestada. |
+| Entrada pública | `jmr.yumito.fun` por Cloudflare Tunnel. Se presupuesta una IPv4 para administración; su necesidad real depende de la conectividad disponible. |
 
 Las clases son candidatas, no capacidad certificada. Una micro de 1 GiB no es la referencia recomendada para compartir MySQL y PHP. Características: [EC2 T3](https://aws.amazon.com/ec2/instance-types/t3/).
 
@@ -109,7 +113,7 @@ Quedan fuera de la operación habitual `down -v`, `docker volume prune` y la eli
 
 | Ámbito | Configuración requerida |
 | --- | --- |
-| Security Group | 443 para usuarios; 80 para redirección/validación de certificado cuando corresponda. SSH solo desde una IP administrativa concreta. |
+| Security Group | Sin puertos web ni MySQL entrantes; SSH solo desde IP administrativa. Permitir salida TCP/UDP 7844 para el túnel. |
 | MySQL | Sin `ports:` en Compose, sin regla 3306 pública y conectado solo a la red Docker interna. |
 | Credenciales | Usuario web limitado a su base, sin root ni permisos para crear bases de pruebas. Usuario de migración separado. |
 | Archivos | Publicar solo frontend compilado y entrada de API; bloquear `.env`, `.git`, SQL, tests, sesiones y respaldos. |
@@ -117,13 +121,13 @@ Quedan fuera de la operación habitual `down -v`, `docker volume prune` y la eli
 | HTTPS | Certificado válido, renovación comprobada y `SESSION_SECURE=true`; conservar HttpOnly, SameSite y CSRF. |
 | Disco y administración | EBS cifrado, permisos mínimos y acceso restringido a Docker, equivalente a administrar el host. |
 
-Docker crea reglas propias al publicar puertos; revisar el efecto real del firewall, Security Group e IPv4/IPv6 desde fuera de EC2. [Publicación de puertos](https://docs.docker.com/engine/network/port-publishing/).
+La publicación web utiliza únicamente el túnel saliente. Revisar la conectividad de cloudflared y las reglas reales del Security Group y firewall desde fuera de EC2.
 
 Backend: `DB_HOST=db`, `DB_PORT=3306`, nombre/usuario propios de producción, contraseña privada y `QR_TOKEN_KEY` persistente. Conservar PHP `America/Lima`, conexión SQL `-05:00` y `VITE_API_URL=/api`. SQL permanecerá en el bridge interno del mismo host.
 
 El archivo privado del backend llega mediante un secret de solo lectura y se prepara en tmpfs para el lector `.env` existente. MySQL recibe contraseñas por archivos privados, preparados en tmpfs con permisos de su usuario. Los secrets de Compose son archivos montados, no una bóveda cifrada: proteger sus fuentes y su recuperación. [Secrets de Compose](https://docs.docker.com/compose/how-tos/use-secrets/).
 
-Certificados y estado de renovación serán persistentes. Una tarea en un contenedor de utilidades de la misma EC2 podrá renovarlos; Apache debe recargar el certificado renovado. No incluir claves en Git, YAML, argumentos de build, logs o variables `VITE_*`. HTTPS permitirá cámara y Service Worker desde dispositivos remotos.
+Cloudflare termina HTTPS público para `jmr.yumito.fun`; `cloudflared` conecta por un túnel saliente y transmite a `app:80` por la red Docker. La ruta del dominio y el token se gestionan en Cloudflare; no se requiere publicar puertos web en EC2.
 
 ## 8. Respaldos y recuperación
 
@@ -162,7 +166,7 @@ Las migraciones serán acciones explícitas, ensayadas y versionadas, nunca tare
 1. Fijar versiones/digests y construir para la CPU elegida. Ejecutar la suite actual en MySQL aislado, pruebas HTTP y comprobaciones de Apache.
 2. Preparar EC2 Linux, Security Group, dominio y EBS cifrado con la persistencia indicada. Verificar presupuesto, acceso administrativo y protección de terminación.
 3. Instalar Docker Engine y Compose desde fuentes oficiales; habilitar Docker al arrancar. PHP y MySQL serán servicios de contenedores.
-4. Transferir la imagen `app` versionada y los archivos operativos revisados. Crear volúmenes externos y preparar configuración/certificados sin imprimir secretos.
+4. Transferir la imagen `app` versionada y los archivos operativos revisados. Crear volúmenes externos y preparar configuración y token sin imprimir secretos.
 5. Validar Compose con `config --quiet`; arrancar `db` y verificar conexión autenticada y esquema. En instalación nueva, cargar solo el esquema completo; en migración, restaurar la copia ensayada en volumen vacío y aplicar solo cambios pendientes.
 6. Para el corte, detener escrituras del origen, resolver colas y generar/comprobar el respaldo final. Evitar dos bases aceptando asistencias reales.
 7. Arrancar `app`; comprobar HTTPS, assets, `/api`, sesiones, roles, CSRF, reportes, importación y QR. No usar datos reales como fixtures.
@@ -170,7 +174,7 @@ Las migraciones serán acciones explícitas, ensayadas y versionadas, nunca tare
 9. Medir consumo y reiniciar EC2 de forma controlada: los servicios deben recuperar volúmenes y datos. Verificar funcionamiento con XAMPP y el equipo de origen apagados.
 10. Registrar versión, respaldo, consumo y procedimientos de actualización/recuperación. Cambiar la versión MySQL requiere ensayo y respaldo propios.
 
-La [guía operativa](docs/despliegue/guia_ec2_docker.md) contiene los comandos implementados; el [plan Docker](docs/despliegue/plan-docker.md) describe los artefactos y criterios de aceptación. La publicación real requiere preparar EC2, dominio, certificados, volúmenes y custodia de respaldos.
+La [guía operativa](docs/despliegue/guia_ec2_docker.md) contiene los comandos implementados; el [plan Docker](docs/despliegue/plan-docker.md) describe los artefactos y criterios de aceptación. La publicación real requiere preparar EC2, dominio, túnel, volúmenes y custodia de respaldos.
 
 ## 11. Costos de referencia y ahorro
 
@@ -202,4 +206,4 @@ La EC2 concentra web y datos: una avería o reinicio interrumpe todo el sistema.
 
 Se implementaron `Dockerfile`, Compose de desarrollo/producción/pruebas, inicialización SQL, secretos privados, HTTPS y respaldos. Se validaron esquema de 22 tablas, suite PHP/Node, HTTP y Apache con MySQL 8.4.13, además de HTTPS local, recreación de contenedores y recuperación de un dump ficticio. La prueba de continuidad ahora selecciona su grado explícitamente, sin asumir IDs del motor; la respuesta CSRF 419 incluye la frase de estado necesaria para Apache, conservando la validación.
 
-No se accedió a AWS ni se modificaron la base institucional o su `.env`. No hubo cambios de esquema o reglas de negocio. La capacidad real de EC2, emisión/renovación con un dominio público, snapshots EBS y recuperación de datos institucionales deben validarse al publicar; un certificado autofirmado local no certifica esos pasos.
+No se accedió a AWS ni se modificaron la base institucional o su `.env`. No hubo cambios de esquema o reglas de negocio. La capacidad real de EC2, conexión del túnel y HTTPS público en el dominio, snapshots EBS y recuperación de datos institucionales deben validarse al publicar; un certificado autofirmado local no certifica esos pasos.

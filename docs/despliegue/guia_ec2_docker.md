@@ -1,8 +1,8 @@
 # Guía de despliegue de SIGAE en Amazon EC2 + Docker Compose
 
-Actualizada el 16 de noviembre de 2026. Docker está implementado y verificado localmente con datos ficticios. La creación de EC2, el dominio público, la emisión real de certificados y las copias fuera del volumen operativo siguen siendo tareas de publicación.
+Actualizada el 16 de noviembre de 2026. Docker está implementado y verificado localmente con datos ficticios. La creación de EC2, la conexión real del túnel y las copias fuera del volumen operativo siguen pendientes.
 
-La arquitectura definitiva utiliza una EC2 Linux: `app` reúne Apache, frontend compilado y PHP; `db` ejecuta MySQL; `backup` genera copias programadas. `certbot-renew` renueva certificados en la misma instancia. Referencias: [análisis y presupuesto](../../Analisis%20despliege.md), [plan Docker](plan-docker.md) y [política de respaldos](../mejoras/05-copias-seguridad.md).
+La arquitectura definitiva utiliza una EC2 Linux: `app` reúne Apache, frontend compilado y PHP; `db` ejecuta MySQL; `backup` genera copias programadas. `cloudflared` conecta el servicio con Cloudflare Tunnel mediante una conexión saliente. Referencias: [análisis y presupuesto](../../Analisis%20despliege.md), [plan Docker](plan-docker.md) y [política de respaldos](../mejoras/05-copias-seguridad.md).
 
 Se mantienen exactamente dos archivos Compose autónomos: `compose.yaml` para desarrollo local, con un perfil opcional de pruebas, y `compose.prod.yaml` para producción. Producción se ejecuta indicando únicamente `-f compose.prod.yaml`, sin combinarlo con el archivo local.
 
@@ -60,81 +60,39 @@ La suite valida el destino `db-test`, la base inicial `sigae_test_bootstrap` y e
 
 Los secretos de pruebas usan `SIGAE_TEST_PRIVATE_DIR` (por defecto `docker/private/test/`), separados de los secretos locales. Los volúmenes de pruebas son exclusivos y se conservan al detener. Su eliminación es una operación explícita sobre ese proyecto identificado; nunca ejecutar la suite ni limpiezas globales contra producción. Para probar un dump ficticio con la cuenta de respaldo, ejecutar `docker compose -p sigae-tests --profile test run --rm backup-test`.
 
-## 3. Preparar EC2 y las imágenes
+## 3. Preparar EC2 y Cloudflare Tunnel
 
-Usar Linux mantenido, Docker Engine y Compose desde fuentes oficiales. Habilitar Docker al arrancar el host. PHP, MySQL, respaldos y utilidades TLS funcionarán en contenedores.
+Usar Linux, Docker Engine y Compose en una única EC2. HTTPS termina en Cloudflare; el túnel conecta mediante salida cifrada con `cloudflared` en la misma instancia y este accede a Apache por `http://app:80` en la red Docker. No se publican puertos web ni MySQL en el host. Restringir SSH a administración autorizada y permitir salida TCP/UDP 7844 hacia Cloudflare. [Conectividad del túnel](https://developers.cloudflare.com/tunnel/configuration/).
 
-Ensayar 2 vCPU/2 GiB y medir el consumo conjunto; aumentar memoria de la misma instancia si es necesario. Empezar con 40 GiB gp3 cifrados según el inventario real, incluyendo SO, imágenes, datos y margen para copias. Verificar el EBS que contiene Docker, `DeleteOnTermination=false`, protección de terminación y presupuesto de snapshots/IPv4.
+En el panel de Cloudflare, crear un túnel gestionado remotamente y añadir una aplicación publicada con hostname `jmr.yumito.fun` y servicio `http://app:80`. El nombre `app` se resuelve desde el contenedor `cloudflared`. Configurar DNS/ruta conforme al panel, verificar que el certificado público de Cloudflare cubra el dominio y establecer HTTPS para visitantes. Crear y guardar privadamente el token del túnel; quien lo posea puede operar el túnel. [Documentación del túnel](https://developers.cloudflare.com/tunnel/get-started/) y [tokens](https://developers.cloudflare.com/tunnel/reference/tunnel-tokens/).
 
-El Security Group permite 443, y 80 para redirección/validación de certificados. Restringir SSH a la IP administrativa. No abrir 3306 ni puertos de Vite o PHP de desarrollo. Mantener un dominio estable y resolver capturas offline antes de cambiar de origen.
-
-Preparar los secretos en un entorno privado con Node, fuera de la EC2 operativa si no dispone de Node. En una instalación nueva y vacía:
+En una instalación nueva y vacía, preparar un checkout independiente en EC2:
 
 ```bash
-node docker/setup.mjs --env production --domain colegio.example.org --email administrador@example.org --new-installation
+node docker/setup.mjs --env production --domain jmr.yumito.fun --new-installation
 ```
 
-En una migración existente sustituir `--new-installation` por `--qr-key-file /ruta/privada/clave-qr-existente`, con la misma clave hexadecimal de 64 caracteres. Preparar producción en otro checkout: cada instalación tiene un único `.env` propio. Transferir privadamente ese `.env` y los artefactos `docker/private/production/`, o generarlos en EC2 con `node docker/setup.mjs`. Nunca publicar el archivo ni incluirlo en imágenes.
+Agregar el token real en `CLOUDFLARE_TUNNEL_TOKEN` dentro del `.env` raíz y ejecutar nuevamente `node docker/setup.mjs`: el helper crea `docker/private/production/tunnel_token` para montarlo como secret sin incluirlo en comandos, imágenes ni variables del frontend. No compartir el token. En una migración, utilizar `--qr-key-file /ruta/privada/clave-qr-existente` en vez de `--new-installation` para conservar la clave QR.
 
-Compose usa `db:3306` y el usuario limitado definido en `DB_USER`. Monta el `.env` raíz como secret de solo lectura. `docker/prepare-env.php` extrae únicamente las variables del backend a tmpfs con permisos root:www-data 0440; el `.env` raíz del contenedor enlaza a ese archivo. Las contraseñas SQL de root, respaldo y pruebas no se incluyen en la configuración accesible a PHP. PDO y las reglas de negocio se conservan.
-
-Construir para la misma arquitectura de CPU de EC2, preferentemente fuera del servidor operativo:
-
-```bash
-docker compose -f compose.prod.yaml build app db
-docker image save --output sigae-release.tar sigae-app:1.0.0 sigae-db:8.4.13
-```
-
-Transferir el archivo y cargarlo en EC2 con `docker image load --input sigae-release.tar`. Las bases oficiales están fijadas por digest; cambiar versiones exige reconstrucción y regresión. El frontend se compila con el lockfile actual; el runtime no lleva Node ni npm. Certbot se descarga desde su digest fijado al utilizar las tareas TLS.
-
-## 4. Aprovisionar volúmenes y validar
-
-Solo en una primera instalación, después de verificar que no existen datos previos:
+Crear únicamente en una instalación nueva los volúmenes externos requeridos:
 
 ```bash
 docker volume create sigae_mysql_data
 docker volume create sigae_php_sessions
 docker volume create sigae_php_tmp
 docker volume create sigae_backups
-docker volume create sigae_certificates
-docker volume create sigae_acme
-docker compose -p sigae -f compose.prod.yaml config --quiet
+docker compose -f compose.prod.yaml config --quiet
+docker compose -f compose.prod.yaml up -d --build --wait
+docker compose -f compose.prod.yaml ps
 ```
 
-Son volúmenes externos con nombres explícitos, alojados en el EBS cifrado. Compose fallará si falta alguno; no debe crear silenciosamente una base vacía en una actualización. No eliminar volúmenes ni usar `down -v` o `volume prune` para resolver errores. Al reinstalar, recuperar los originales primero.
+La primera inicialización importa el esquema vacío sin cuentas ni datos institucionales. Los volúmenes no se eliminan al actualizar. Crear la primera cuenta administrativa usando el CLI existente y datos autorizados; `admin/12345678` es exclusivo de desarrollo.
 
-`db` solo pertenece a la red `internal: true`. `app` comparte esa red y la de entrada; solo publica 80/443. Las credenciales de aplicación permiten SELECT/INSERT/UPDATE/DELETE y lectura de vistas en su base, sin privilegios globales ni permiso para crear bases de pruebas. Root se reserva al cliente administrativo local dentro del contenedor.
+## 4. Verificación de la publicación
 
-## 5. Base y certificados iniciales
+Confirmar en Cloudflare que el túnel está conectado y que la ruta pública usa `http://app:80`. Abrir `https://jmr.yumito.fun` y comprobar frontend, `/api`, autenticación, cookies `Secure`, CSRF, roles, cámara y QR. Revisar logs de `cloudflared` sin publicar el token. Si aparece 502, verificar salud de `app`, la red `web` y el origen configurado. La aplicación conserva `SESSION_SECURE=true`; no acepta cabeceras reenviadas como sustituto de esa configuración.
 
-```bash
-docker compose -p sigae -f compose.prod.yaml up -d --no-build --wait db
-```
-
-En un datadir vacío se crean cuentas privadas y se importa `database/sigae_db_actualizada.sql`, sin personas ni usuarios de acceso. No se cargan inserts institucionales ni se repiten migraciones en cada arranque. En una base existente, ensayar y restaurar el dump lógico en un volumen vacío destinado a esa instalación, y aplicar únicamente cambios pendientes con el cliente administrativo. El SQL nuevo no se ejecuta sobre tablas restauradas.
-
-Si falla la inicialización, revisar logs y estado parcial; un reinicio no repite automáticamente el SQL. Nunca probar destruyendo la base institucional original.
-
-Con DNS apuntando a EC2, puerto 80 disponible y `app` todavía detenido, obtener el primer certificado:
-
-```bash
-docker compose -p sigae -f compose.prod.yaml --profile tls run --rm --service-ports certbot
-```
-
-Esta tarea usa el desafío standalone y requiere un dominio público válido. Producción no inicia Apache sin certificado/clave y `SESSION_SECURE=true`. No desplegar certificados autofirmados como solución de producción.
-
-## 6. Arrancar y verificar
-
-```bash
-docker compose -p sigae -f compose.prod.yaml up -d --no-build --wait
-docker compose -p sigae -f compose.prod.yaml ps
-```
-
-`certbot-renew` comprueba renovación cada 12 horas mediante webroot. Apache sirve el desafío HTTP sin redirección; un observador de certificado en `app` comprueba cambios cada cinco minutos y realiza una recarga tras validar configuración. No se monta el socket Docker en estos servicios. Revisar logs y probar renovación con el dominio real antes de aceptar la operación.
-
-Verificar interfaz, branding, audios, `/api`, rutas hash, login/logout, roles, rechazo CSRF 419, importación, reportes y estación QR. Comprobar cámara y worker con HTTPS en los dispositivos previstos. `/api/health` solo comprueba HTTP; los healthchecks Docker añaden consultas autenticadas y disponibilidad de tablas. Confirmar desde fuera de EC2 que MySQL y los archivos privados son inaccesibles.
-
-La primera cuenta administrativa se crea explícitamente con el CLI, usando los datos autorizados y el entorno productivo. Medir memoria, OOM, CPU/créditos, locks y disco antes de aceptar capacidad. Los límites predeterminados no garantizan rendimiento para cualquier carga.
+El token del archivo de prueba es ficticio y no conecta con Cloudflare. El DNS, el túnel, los certificados públicos de Cloudflare y el acceso real deben verificarse en la cuenta que administra el dominio.
 
 ## 7. Respaldo y recuperación
 
@@ -166,4 +124,4 @@ Respaldar, cargar la imagen nueva probada, actualizar su referencia y ejecutar `
 
 La única EC2 concentra la interrupción de web y datos. Ante pérdida del host, recuperar EBS o respaldos en una EC2 de reemplazo con el mismo Compose, con una sola base aceptando escrituras. Persistencia y reinicio automático no ofrecen alta disponibilidad.
 
-Verificado localmente: esquema de 22 tablas, suite PHP/Node y HTTP, Apache, lectura de un único `.env` y conservación de credenciales. Las verificaciones anteriores incluyeron HTTPS temporal, recreación con persistencia y restauración ficticia. No se accedió a AWS ni se migraron datos institucionales; las credenciales anteriores distintas quedaron bajo claves `LEGACY_*` del `.env` raíz.
+Verificado localmente: esquema de 22 tablas, suite PHP/Node y HTTP, Apache, lectura de un único `.env` y conservación de credenciales. Las verificaciones anteriores incluyeron HTTPS temporal, recreación con persistencia y restauración ficticia; el túnel real sigue pendiente. No se accedió a AWS ni se migraron datos institucionales; las credenciales anteriores distintas quedaron bajo claves `LEGACY_*` del `.env` raíz.
