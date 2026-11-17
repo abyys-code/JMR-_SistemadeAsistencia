@@ -519,12 +519,12 @@ Las pruebas antiguas basadas en `.temp/student-tests/fixture.json` contienen exp
 
 ### 13.4. Activación en una base existente
 
-Antes de publicar frontend y backend coordinadamente:
+Antes de publicar la imagen `app` en la arquitectura definitiva de una EC2 con Docker Compose, siguiendo la [guía operativa](../despliegue/guia_ec2_docker.md):
 
 1. Verificar respaldo y estructura de la base de destino, incluida la migración de simplificación ya documentada. No volver a ejecutar una migración aplicada.
 2. Aplicar una sola vez [20261102_cuentas_sesion.sql](../../database/migrations/20261102_cuentas_sesion.sql), que añade `usuarios.version_acceso` conservando valores anteriores.
 3. Aplicar una sola vez [20261102_operaciones_qr.sql](../../database/migrations/20261102_operaciones_qr.sql), que añade el registro técnico de operaciones sin modificar asistencias anteriores.
-4. Publicar backend y frontend compilado. Los cambios de versión de autenticación pueden requerir que las sesiones abiertas vuelvan a iniciar sesión una vez al desplegar.
+4. Publicar la imagen versionada que incorpora backend y frontend compilado; conservar los volúmenes externos de MySQL, sesiones y temporales sobre EBS cifrado. Ejecutar las migraciones pendientes como tareas explícitas del contenedor, no en cada arranque. Los cambios de versión de autenticación pueden requerir que las sesiones abiertas vuelvan a iniciar sesión una vez al desplegar.
 5. Comprobar HTTPS, permisos de cámara/audio, retención del almacenamiento privado de sesiones y disponibilidad de almacenamiento local en la terminal.
 6. Validar con el equipo de portería el inicio de cámara, lectura USB, sonidos y retorno protegido. Conservar `QR_TOKEN_KEY`; no reemplazarla durante el despliegue.
 

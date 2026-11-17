@@ -85,8 +85,8 @@ Navegador: login administrativo, consulta diaria y mensual filtrada, cambio de g
 
 ## Pendientes y límites
 
-- No se abrió el archivo en Microsoft Excel de escritorio ni se probó impresión física/cPanel. Se comprobó su lectura con dos motores independientes y la descarga real.
-- No se probó una carga de 30 000 registros ni tiempos/memoria en hosting; aplicar filtros y medir antes de subir esos límites. Las matrices por aula/mes pueden producir libros extensos.
+- No se abrió el archivo en Microsoft Excel de escritorio ni se probó impresión física o publicación en EC2/Docker. Se comprobó su lectura con dos motores independientes y la descarga real.
+- No se probó una carga de 30 000 registros ni tiempos/memoria de PHP y MySQL compartiendo EC2; aplicar filtros y medir antes de subir esos límites. Las matrices por aula/mes pueden producir libros extensos. La publicación seguirá la [guía EC2 + Docker](guia_ec2_docker.md).
 - No se configuraron bimestres en una tabla nueva. Sus límites deben indicarse según las fechas aprobadas por la institución.
 - Las inconsistencias históricas de justificación requieren revisión autorizada. No se repararon mediante el reporte.
 - Los textos extensos o nombres institucionales excepcionalmente largos deben revisarse también en la aplicación de hojas de cálculo utilizada por la institución.

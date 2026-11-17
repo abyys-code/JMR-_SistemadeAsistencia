@@ -144,3 +144,15 @@
 *.stl                filter=lfs diff=lfs merge=lfs -text
 *.nc                 filter=lfs diff=lfs merge=lfs -text
 *.mat                filter=lfs diff=lfs merge=lfs -text
+
+# Docker source files require LF inside Linux containers
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+compose*.yaml text eol=lf
+docker/**/Dockerfile text eol=lf
+docker/**/*.sh text eol=lf
+docker/**/*.php text eol=lf
+docker/**/*.mjs text eol=lf
+docker/**/*.conf text eol=lf
+docker/**/*.ini text eol=lf
+docker/**/*.cnf text eol=lf

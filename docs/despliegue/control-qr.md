@@ -50,7 +50,7 @@ C:/xampp/php/php.exe backend/scripts/init-qr-key.php
 
 El script añade una clave aleatoria `QR_TOKEN_KEY` únicamente al `backend/.env` local cuando falta. Nunca la muestra, no modifica credenciales MySQL y conserva una clave válida existente. Ya fue ejecutado en el entorno local. No se debe incluir la clave en Git, en el frontend ni en archivos públicos.
 
-En hosting conservar **la misma clave junto con el respaldo de MySQL**. Puede suministrarse mediante el entorno o `.env` privado. No ejecutar una rotación rutinaria al actualizar/desplegar. Una clave distinta impide recuperar las tarjetas anteriores; el sistema lo informa, en vez de inventar una nueva. Los códigos emitidos que sigan activos conservan su validación por hash hasta que se desactiven/regeneren explícitamente.
+En EC2 + Docker conservar **la misma clave junto con una copia protegida del respaldo de MySQL**. Se suministrará en el `.env` privado montado como solo lectura en `app`, independiente de la imagen. No ejecutar una rotación rutinaria al actualizar/desplegar. Una clave distinta impide recuperar las tarjetas anteriores; el sistema lo informa, en vez de inventar una nueva. Los códigos emitidos que sigan activos conservan su validación por hash hasta que se desactiven/regeneren explícitamente.
 
 Hay tres códigos institucionales anteriores a esta implementación. Si su hash no corresponde al mecanismo recuperable, la ficha informa esa situación. No se sustituyen automáticamente. El administrador puede regenerarlos explícitamente cuando esté autorizado a distribuir nuevas tarjetas. Las copias anteriores deberán retirarse.
 
@@ -108,7 +108,7 @@ Se cargan de forma diferida cuando se necesita generar la imagen o iniciar la c�
 | --- | --- |
 | `backend/app/Models/Attendance.php` | Reutilizar transacción/clasificación y añadir ingreso/estado QR |
 | `backend/routes/api.php` | Rutas protegidas QR sin cambiar las anteriores |
-| `backend/.env.example` | Instrucción de clave privada, sin incluir una clave real |
+| `.env.example` de la raíz | Única plantilla: instrucción de clave privada, sin incluir una clave real |
 | `backend/tests/serve-fixture.php` | Clave temporal independiente cuando la proporciona el fixture |
 | `frontend/src/pages/estudiantes/EstudiantesPage.js` | Montar la sección QR en el detalle existente |
 | `frontend/src/router/index.js` | Vista independiente y limpieza al navegar/logout |
@@ -137,7 +137,9 @@ Lectura de ficha: Administrador/Auxiliar. Gestión: Administrador. Control de in
 
 Gestión recibe `revision` y, para regenerar/desactivar, `motivo`. El POST de ingreso recibe `{token}` en el cuerpo JSON, nunca en la URL. El resultado incluye estudiante, grado/sección, hora, estado, método y `duplicado`. No devuelve documentos ni la clave privada. Las respuestas mantienen `Cache-Control: no-store`.
 
-## Ejecución local y hosting
+## Reproducción local histórica y despliegue en EC2
+
+Los comandos locales siguientes corresponden a la fase funcional original. La publicación definitiva seguirá la [guía EC2 + Docker](guia_ec2_docker.md), con Apache/PHP y MySQL en la misma EC2, volúmenes persistentes y HTTPS. Las pruebas históricas no constituyen certificación de ese despliegue.
 
 Con MySQL y `backend/.env` ya configurados:
 
@@ -199,7 +201,7 @@ Limpieza final realizada: pestaña y servidores temporales cerrados, cuentas de 
 
 - **No se probó una cámara, un lector USB físico ni una impresora reales.** La lectura por cámara está implementada con la biblioteca de vídeo; se verificó su decodificador con PNG y el ingreso por teclado/navegador, pero eso no sustituye la prueba del dispositivo. La impresión está implementada mediante un documento de impresión con la imagen completa; no se afirmó haber impreso en papel ni validado todos los diálogos de impresión del navegador.
 - Probar en el dispositivo final: conceder cámara, escanear una agenda, comprobar lectura consecutiva y duplicada, detener y salir comprobando que se apague el indicador de cámara. Probar también el lector HID con terminador Enter y la impresión a 80 mm con sus márgenes.
-- No se probó hosting cPanel ni conectividad HTTPS desde un celular. Se conserva la compatibilidad del backend y no se instalaron servicios externos.
+- No se probó el despliegue en EC2/Docker ni conectividad HTTPS desde un celular. Se conserva la compatibilidad del backend y no se instalaron servicios externos.
 - El esquema conserva fechas/estado de cada QR, pero no tiene columnas para motivo y autor de desactivación. El motivo de confirmación se valida, sin afirmar que exista una bitácora persistente de ese texto. Añadir dicha trazabilidad requeriría una migración acordada si se solicita.
 - Los QR institucionales heredados no recuperables no se migran ni regeneran automáticamente. Se requiere decisión administrativa para distribuir reemplazos.
 - No se generan faltas automáticas ni se permiten ingresos posteriores al cierre. Se conserva la regla anterior, sin crear una excepción silenciosa.

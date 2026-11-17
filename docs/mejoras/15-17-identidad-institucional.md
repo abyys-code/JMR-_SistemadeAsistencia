@@ -20,7 +20,7 @@ Notice.js reutiliza los slots y las llamadas existentes, sin servicio externo, c
 - Derivados PNG proporcionados, sin recorte ni cambio de colores, en frontend/public/branding: logos 256/512 de ancho, favicons 16/32/48/64/180 y favicon.ico con varios tamaños. Todos los PNG conservan alfa; favicons cuadrados centran el escudo sobre transparencia.
 - institution.js utiliza las variantes con srcset y dimensiones intrínsecas correctas; el CSS object-fit:contain conserva proporciones. Se retiró el fondo blanco de sidebar-logo. Login, sidebar, desbloqueo y lector comparten este helper.
 - index.html declara PNG 16/32, ICO y apple-touch-icon 180 con rutas relativas compatibles con el build en subcarpetas. Nombres nuevos separan estos recursos de la caché del logo anterior. La imagen grande original no se carga en las vistas: el PNG de 256 pesa 86031 bytes y el de 512, 262653.
-- Eliminado public/favicon.svg genérico tras comprobar ausencia de consumidores. Guía cPanel actualizada para publicar branding/. La captura antigua de docs se conserva como material documental: no queda referenciada por la aplicación ni se incluye en el build como logotipo. No se realizó limpieza masiva de imágenes históricas.
+- Eliminado public/favicon.svg genérico tras comprobar ausencia de consumidores. La guía de despliegue contempla publicar branding/ completo; su destino definitivo es la imagen `app` en EC2 + Docker. La captura antigua de docs se conserva como material documental: no queda referenciada por la aplicación ni se incluye en el build como logotipo. No se realizó limpieza masiva de imágenes históricas.
 
 ## Pruebas y resultados
 - npm run build: correcto. HTML compilado y branding/ presentes; ya no se empaqueta la captura anterior como logo.
@@ -36,7 +36,7 @@ Notice.js reutiliza los slots y las llamadas existentes, sin servicio externo, c
 No se ejecutó una nueva prueba MySQL ni operaciones CRUD con cuentas reales: esta tarea es de recursos y presentación. No se modificaron backend, permisos, rutas de navegación, payloads, reglas de asistencia, tokens, escaneo ni configuraciones privadas. Falta revisión física en dispositivos y otros navegadores; cachés persistentes pueden requerir recarga forzada tras desplegar. No se declara comprobado el flujo completo de cada módulo contra una base real. Servidor temporal detenido al finalizar.
 
 ## Archivos principales
-main.css; Notice.js; institution.js; index.html; componentes Header/Sidebar/Layout; router/index.js y utils/constants.js (solo tokens visuales); páginas Dashboard, Estudiantes/StudentForm, Usuarios/UserForm, Calendario/Estructura, Asistencias/TeacherAttendance, Reportes y ControlQr (solo color estructural); recursos de branding y fuente oficial; identity-browser.html; guía cPanel y este índice/documento. No se añadieron dependencias.
+main.css; Notice.js; institution.js; index.html; componentes Header/Sidebar/Layout; router/index.js y utils/constants.js (solo tokens visuales); páginas Dashboard, Estudiantes/StudentForm, Usuarios/UserForm, Calendario/Estructura, Asistencias/TeacherAttendance, Reportes y ControlQr (solo color estructural); recursos de branding y fuente oficial; identity-browser.html; guía de despliegue y este índice/documento. No se añadieron dependencias.
 
 
 ## Revisión final solicitada
@@ -48,4 +48,4 @@ Prueba temporal real en identity-browser.html: PASS para éxito 5 s, informació
 
 Build servido localmente bajo /sigae/: login y escudo cargan después de recargar; favicon PNG/ICO/apple-touch y ambas variantes de escudo responden HTTP 200 con tipo de recurso correcto dentro de esa subcarpeta. No fue necesario cambiar base './' ni configuración privada. Se retiran servidores/base/archivo temporal de esta revisión.
 
-No se detectaron otros problemas que justifiquen más cambios. Pendiente exclusivamente en destino: comprobar publicación completa de branding/, rutas y respuesta real de Apache/cPanel, caché de favicon del navegador/CDN tras despliegue y representación del icono en dispositivos/navegadores de producción. La revisión local no equivale a desplegar ni a comprobar físicamente esos navegadores.
+No se detectaron otros problemas que justifiquen más cambios. Pendiente exclusivamente en destino: comprobar publicación completa de branding/ y respuesta de Apache dentro de `app` en EC2, caché de favicon del navegador y representación del icono en producción. Seguir la [guía EC2 + Docker](../despliegue/guia_ec2_docker.md). La revisión local no equivale a desplegar ni a comprobar físicamente esos navegadores.

@@ -118,6 +118,6 @@ node backend/tests/students-http.mjs
 & C:\xampp\php\php.exe backend/tests/close-fixture.php
 ```
 
-Luego detén el servidor temporal con Ctrl+C. .temp ya está excluido de Git; contiene únicamente artefactos de pruebas. Para otra ejecución completa, primero vuelve a ejecutar students-mysql.php: prepara otra base y contraseñas nuevas. No publiques scripts de pruebas ni .temp en hosting.
+Luego detén el servidor temporal con Ctrl+C. .temp ya está excluido de Git; contiene únicamente artefactos de pruebas. Este procedimiento corresponde a las pruebas históricas del módulo. La suite actual está indicada en README y se ejecutará con su MySQL aislado; nunca contra `db` de producción. No incluir tests ni .temp en la imagen publicada en EC2. Seguir la [guía EC2 + Docker](guia_ec2_docker.md).
 
 Siguiente decisión pendiente: reglas institucionales para cambio de sección y tratamiento de matrículas históricas. También hay que aplicar la validación ACTIVO a cualquier futuro endpoint de asistencia o rematrícula antes de habilitarlo.

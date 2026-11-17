@@ -81,7 +81,10 @@ $httpImport=xlsx([['DNI','Apellidos y nombres','Nivel','Grado','Seccion'],['8200
 $future=(int)date('Y')+1;$futureYear=$academic->save('anios_escolares',['anio'=>$future,'fecha_inicio'=>"$future-01-01",'fecha_fin'=>"$future-12-31",'estado'=>1],$admin);
 check((int)$db->query('SELECT COUNT(*) FROM grados')->fetchColumn()===11,'Nuevo año reutiliza once grados sin duplicarlos');
 $catalog=$academic->catalog();$configuration=array_map(fn($g)=>['id'=>$g['id'],'A'=>false,'B'=>false],$catalog['grados']);
-$configuration[0]['B']=true;$configBody=['anio_escolar_id'=>$futureYear['id'],'revision'=>$catalog['revision_secciones'][$futureYear['id']],'grados'=>$configuration];
+// INSERT ... SELECT does not guarantee the same generated grade IDs across engines.
+$configuredGrade=array_search($grade,array_map(fn($g)=>(int)$g['id'],$configuration),true);
+check($configuredGrade!==false,'La configuración identifica explícitamente el grado de Primaria');
+$configuration[$configuredGrade]['B']=true;$configBody=['anio_escolar_id'=>$futureYear['id'],'revision'=>$catalog['revision_secciones'][$futureYear['id']],'grados'=>$configuration];
 check($academic->configureSections($configBody,$admin)['actualizadas']===1,'Configuración masiva admite solo B y grados sin secciones');
 rejects(fn()=>$academic->configureSections($configBody,$admin),409,'Configuración simultánea obsoleta rechazada');
 $configBody['revision']=$academic->catalog()['revision_secciones'][$futureYear['id']];check($academic->configureSections($configBody,$admin)['actualizadas']===0,'Guardar repetidamente es idempotente');

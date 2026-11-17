@@ -30,3 +30,10 @@ Thumbs.db
 
 # Archivos institucionales de importación (contienen datos personales)
 docs/datos_de_estudiantes/*.xlsx
+
+# Docker: generated private files and deployment artifacts
+docker/private/
+docker/certificates/
+/sigae-*.tar
+*.sql.gz
+*.sql.gz.partial

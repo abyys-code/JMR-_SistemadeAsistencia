@@ -73,7 +73,7 @@ cd frontend
 npm run dev
 ```
 
-Mantener las variables existentes `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS` en el entorno/backend `.env`; no hay credenciales nuevas ni valores de conexión en el frontend. Vite usa el proxy existente. En hosting compartido ejecutar la migración una vez mediante PHP CLI antes de publicar el backend actualizado. El script no se expone como endpoint web. La API nueva requiere esa migración.
+Mantener las variables existentes `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS` en configuración privada; en EC2 + Docker el backend utilizará `DB_HOST=db` y el `.env` montado como solo lectura. No incluir credenciales en frontend. Ejecutar únicamente la migración pendiente como tarea PHP CLI del contenedor, después de respaldo y ensayo aislado, antes de actualizar `app`; no ejecutarla en cada arranque ni publicarla como endpoint. Una instalación nueva utilizará `database/sigae_db_actualizada.sql`, que ya incluye cambios anteriores. Seguir la [guía EC2 + Docker](guia_ec2_docker.md); las pruebas siguientes son evidencias históricas locales.
 
 Respaldos locales, fuera de las carpetas públicas y excluidos por `.gitignore`:
 
@@ -137,5 +137,5 @@ Los scripts de alta tienen datos de prueba identificables y algunos no admiten r
 - `finalizado_en` registra el cierre y conserva la asociación anterior; el esquema no permite reconstruir fechas de inicio históricas desconocidas ni enlaza cada asistencia a una asignación docente. No se inventó ese historial.
 - Las tutorías se consultan, pero no se reasignan desde esta pantalla: su unicidad y ausencia de periodos requieren una decisión específica si se solicita cambiar tutor dentro de un mismo año sin perder contexto.
 - Si un horario con asistencias requiere acortar o cambiar su vigencia, se bloquea para evitar reinterpretarlas; una gestión de versiones de horarios usados queda pendiente.
-- No se realizaron escrituras CRUD sobre personas o datos académicos institucionales, ni despliegue cPanel ni pruebas de carga. El entorno de pruebas sí recorrió frontend, HTTP, PHP, PDO y MySQL.
+- No se realizaron escrituras CRUD sobre personas o datos académicos institucionales, ni despliegue en EC2/Docker ni pruebas de carga. El entorno de pruebas sí recorrió frontend, HTTP, PHP, PDO y MySQL.
 - Asistencia efectiva, QR, generación automática de faltas, justificaciones y reportes siguen fuera de alcance. La siguiente fase debe consumir las reglas de jornada y repetir autorización, estado del estudiante, unicidad de asistencia y control transaccional antes de cualquier escritura.

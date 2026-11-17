@@ -1,4 +1,4 @@
-# Auditoría predespliegue Debian/Apache — /sigae/
+# Auditoría Debian/Apache y aplicación al despliegue EC2 + Docker
 
 Fecha: 9 de noviembre de 2026. Rama: mejoras-noviembre. Veredicto: **no certificar el build actual como 100 % listo para producción**. No se encontraron fallos de case-sensitivity en las referencias verificables; quedan decisiones bloqueantes de publicación/API y pruebas reales de Apache.
 
@@ -26,7 +26,7 @@ Si se desea normalizar esos cuatro recursos por convención, se adjunta renombra
 
 ## 2. Hallazgos bloqueantes o condicionantes de despliegue
 ### API y prefijo de PHP no coordinados
-El build auditado contiene `/api` como base predeterminada (api.js y frontend/.env.example). Publicar solo bajo `/sigae/` no cambia esa URL automáticamente. Puede funcionar si el VirtualHost publica deliberadamente `/api`, pero no hay tal configuración de servidor en el repositorio. Si la API irá bajo `/sigae/api`, hay que compilar con esa URL y coordinar el front controller.
+El build auditado contiene `/api` como base predeterminada (api.js y la plantilla de entorno, actualmente unificada en `.env.example` de la raíz). Publicar solo bajo `/sigae/` no cambia esa URL automáticamente. El VirtualHost Docker actual publica `/api` en la raíz del dominio. Un montaje diferente exigiría coordinar el frontend y el front controller; esta tabla conserva los resultados históricos de la auditoría.
 
 Prueba aislada contra Router.php real, sin sesión ni base:
 
@@ -39,98 +39,58 @@ Prueba aislada contra Router.php real, sin sesión ni base:
 
 Router::dispatch elimina dirname(SCRIPT_NAME). Montar backend/public simplemente como /sigae/api/ puede eliminar también /api, que sí forma parte de las rutas registradas. Agregar RewriteBase no corrige por sí solo este problema. Elegir un montaje compatible o aprobar un ajuste mínimo del normalizador del router; no se modificó código funcional durante esta auditoría.
 
-### Falta el .htaccess de la SPA solicitado
-Solo existe backend/public/.htaccess, que envía a index.php y debe seguir siendo PHP. No hay .htaccess en frontend/public ni en dist para la SPA con RewriteBase /sigae/.
+### Aplicación de los hallazgos al despliegue definitivo
 
-La aplicación utiliza HashRouter: F5 en /sigae/#/reportes solicita /sigae/ al servidor, no /reportes. Por tanto la ausencia no demuestra por sí sola un fallo actual de F5. Sí falta el archivo exigido para el fallback solicitado y la configuración del VirtualHost/API.
+La auditoría original estudió un montaje en /sigae/. Sus ejemplos se conservan como evidencia histórica y no son la configuración de publicación actual. El destino definitivo sirve la raíz del dominio y `/api` desde Apache en el contenedor `app`, con MySQL en `db` dentro de la misma EC2.
 
-Se adjunta `sigae.htaccess.example` con RewriteBase /sigae/, archivos/directorios existentes respetados, recursos ausentes con 404, API separada del HTML y fallback a /sigae/index.html sin bucle cuando index.html existe. Es un **ejemplo no instalado ni probado en Apache**, ligado al montaje siguiente. El fallback no convierte HashRouter a HistoryRouter.
+HashRouter no necesita fallback de rutas de página para recargar un fragmento `#/...`. Sí debe verificarse el front controller de API: el Alias o la reescritura elegida debe conservar el prefijo `/api` esperado por `Router.php`. Las pruebas de SCRIPT_NAME de la tabla anterior siguen siendo relevantes; no copiar el ejemplo de subcarpeta sin adaptar y probar el VirtualHost del contenedor.
 
-### Guía de instalación de base desactualizada
-La guía cPanel indica importar database/bd.sql. AGENTS.md identifica database/sigae_db_actualizada.sql como esquema completo nuevo. No usar la guía antigua como procedimiento de actualización de una base existente. Las migraciones existentes deben planificarse/probarse aparte; aquí no se importó ni migró ninguna base real.
+La instalación nueva utiliza `database/sigae_db_actualizada.sql` en una base vacía del contenedor. Las migraciones de una base existente requieren respaldo y ensayo por separado; no repetir todo el directorio en cada arranque.
 
-## 3. Montaje propuesto para revisar en Debian
-Una opción que conserva las rutas PHP actuales, sin exponer el backend entero, es un Alias específico del controlador antes del Alias general:
+## 3. Publicación mediante Docker en EC2
 
-```apache
-# Dentro del VirtualHost; ajustar al destino real.
-Alias "/sigae/index.php" "/srv/sigae/backend/public/index.php"
-Alias "/sigae/" "/var/www/html/sigae/"
+Seguir la [guía EC2 + Docker](../guia_ec2_docker.md) y el [plan de implementación](../plan-docker.md). Sus artefactos aún están por crear. La imagen final incluirá frontend compilado y backend; el host EC2 ejecutará Docker/Compose y los servicios web/SQL funcionarán en contenedores.
 
-<Directory "/var/www/html/sigae">
-    Options -Indexes -MultiViews
-    AllowOverride FileInfo Indexes
-    Require all granted
-</Directory>
-<Directory "/srv/sigae/backend/public">
-    Options -Indexes -MultiViews
-    AllowOverride None
-    Require all granted
-</Directory>
-```
+La configuración Apache se incorporará a la imagen `app`, con DocumentRoot limitado a los recursos públicos y entrada de PHP controlada. No instalar ni recargar un Apache nativo en EC2 como parte de este diseño. El archivo `sigae.htaccess.example` de esta carpeta es un artefacto de la auditoría anterior, no un paso de instalación vigente.
 
-El servidor debe tener su handler PHP/PHP-FPM configurado para ese archivo y ejecutar PHP, no servir su fuente. No se inventa un socket o versión de PHP del Debian destino. La regla API del ejemplo .htaccess reescribe a /sigae/index.php; el caso SCRIPT_NAME correspondiente pasó la prueba del router. **Falta validarlo en Apache con su handler real.** No instalar ese ejemplo sin su Alias/handler.
-
-Construcción preparada explícitamente para ese montaje:
+Después de implementar los archivos Docker, comprobar dentro de la imagen:
 
 ```bash
-# Desde la raíz del repositorio, en un entorno de build controlado.
-VITE_API_URL=/sigae/api npm --prefix frontend run build -- --base=/sigae/
-# Después de revisar y configurar el VirtualHost/Alias:
-sudo install -m 0644 docs/despliegue/auditoria-debian/sigae.htaccess.example /var/www/html/sigae/.htaccess
-sudo apache2ctl -M | grep -E 'rewrite|alias|proxy_fcgi|php'
-sudo apache2ctl configtest
-# Solo si configtest es correcto y el despliegue está autorizado:
-sudo systemctl reload apache2
+# Configuración privada preparada; no imprime secretos.
+docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml config --quiet
+docker compose --env-file .env.docker.prod.local -p sigae -f compose.prod.yaml run --rm --no-deps app apache2ctl configtest
 ```
 
-Subir únicamente el contenido de dist al directorio web; mantener backend y .env fuera de él. El build actual no se sustituyó por este build alternativo durante la auditoría.
+La comprobación no certifica conexión SQL ni funcionamiento HTTP. MySQL debe estar en la red Docker interna sin publicar 3306, con su volumen externo en EBS cifrado; sesiones/temporales y respaldos tendrán almacenamiento privado persistente.
 
-[Apache mod_rewrite](https://httpd.apache.org/docs/2.4/mod/mod_rewrite.html) documenta RewriteBase y el contexto de directorio; [reglas y flags](https://httpd.apache.org/docs/2.4/rewrite/flags.html) documenta END. La eficacia de .htaccess depende de [AllowOverride](https://httpd.apache.org/docs/2.4/mod/core.html#allowoverride).
+## 4. Branding, favicon y recursos
 
-## 4. branding y favicon
-frontend/public/branding contiene logos y favicons, todos en minúsculas. Vite los copia a dist/branding. HTML usa ./branding/favicon-16.png, favicon-32.png, favicon.ico y favicon-180.png; institution.js utiliza BASE_URL + branding/escudo-jmr-256.png y 512.png. Referencias físicas exactas, sin una carpeta branding inexistente en el raíz del repositorio.
+Vite copiará `frontend/public/branding` al compilado; la imagen debe incluir `dist/branding`, los assets y el worker generado. Mantener los nombres y referencias con su caso exacto. No convertir hashes de Vite ni clases PHP a minúsculas.
 
-Con la navegación hash y el documento servido en /sigae/ las rutas relativas actuales resuelven correctamente. Para la base fija /sigae/ y fallback de URLs más profundas conviene el comando de build explícito anterior: las rutas relativas ./assets dependen de la profundidad del documento. No se modificaron enlaces de la aplicación.
+La publicación definitiva será en la raíz del dominio con `VITE_API_URL=/api`, conservando HashRouter y base relativa. Comprobar recarga, favicon, audios y recursos offline en la imagen final; los resultados locales de la auditoría no demuestran esa publicación.
 
-## 5. Permisos recomendados (no ejecutados)
-Estos comandos asumen publicación en /var/www/html/sigae, backend en /srv/sigae/backend y usuario PHP/Apache www-data. Confirmar el usuario efectivo de PHP-FPM, que puede ser distinto; no aplicar literalmente a otro diseño. Archivos del backend no necesitan ser escribibles por el servidor, excepto el almacenamiento de sesiones.
+## 5. Permisos y persistencia
+
+Copiar código/configuración operativa con permisos restringidos durante la construcción. Solo los directorios expresamente previstos tendrán escritura: sesiones, temporales, archivos de operación de Apache y almacenamiento de cada servicio. Los secretos del backend y certificados se montarán como solo lectura; no usar `777` ni dar escritura a todo el backend.
+
+Verificar UID/GID efectivos de las imágenes al preparar volúmenes. Mantener nombres estables externos a Compose y EBS `DeleteOnTermination=false`. No borrar sesiones o volúmenes como prueba de permisos; tampoco copiar el datadir MySQL mientras está activo como supuesto respaldo.
+
+## 6. Pruebas pendientes en EC2
 
 ```bash
-# Comandos para script controlado; detenerse ante cualquier fallo.
-set -eu
-# Verificación previa de los directorios nombrados.
-test -d /var/www/html/sigae && test -d /srv/sigae/backend
-# Ejecutar solo si ambos existen y esos son los directorios elegidos.
-sudo chown -R root:www-data /var/www/html/sigae /srv/sigae/backend
-sudo find /var/www/html/sigae -type d -exec chmod 0755 {} +
-sudo find /var/www/html/sigae -type f -exec chmod 0644 {} +
-sudo find /srv/sigae/backend -type d -exec chmod 0750 {} +
-sudo find /srv/sigae/backend -type f -exec chmod 0640 {} +
-sudo install -d -o www-data -g www-data -m 0700 /srv/sigae/backend/storage/sessions
-sudo chmod 0640 /srv/sigae/backend/.env
+# Sustituir DOMINIO por el real; no registra asistencias.
+curl -I https://DOMINIO/
+curl -I https://DOMINIO/branding/favicon-32.png
+curl -I https://DOMINIO/branding/favicon.ico
+curl -I https://DOMINIO/branding/Favicon-32.png
+curl -I https://DOMINIO/assets/no-existe.js
+curl -i https://DOMINIO/api/auth/csrf
 ```
 
-No usar chmod 777. Si sesiones existentes pertenecen a otro usuario, revisar su propietario antes de transferirlas; no eliminar sesiones como prueba. LoginLimiter requiere tmp accesible para PHP. Backups/migraciones deben usar un directorio privado y su usuario CLI autorizado, no dar escritura al backend entero.
+Los recursos inexistentes o con caso incorrecto deben responder 404; API debe responder JSON, no HTML de la SPA. Verificar HTTPS/renovación, extensiones PHP, prefijo API, MIME, permisos y logs. `/api/health` no comprueba la base: añadir una comprobación PDO interna con validación del esquema.
 
-## 6. Pruebas en el servidor que aún faltan
-```bash
-# Sustituir el dominio por el real. No registra asistencias.
-curl -I https://DOMINIO/sigae/
-curl -I https://DOMINIO/sigae/branding/favicon-32.png
-curl -I https://DOMINIO/sigae/branding/favicon.ico
-curl -I https://DOMINIO/sigae/branding/Favicon-32.png  # debe dar 404, no HTML 200
-curl -I https://DOMINIO/sigae/assets/no-existe.js    # debe dar 404
-curl -i https://DOMINIO/sigae/api/auth/csrf        # JSON, no index.html
-```
+Comprobar login/roles/CSRF con datos ficticios en el entorno de pruebas. Ejecutar la suite actual mediante el Compose exclusivo de pruebas, según README y plan Docker; no ejecutar `npm test` contra la base de producción. Ensayar recreación de contenedores, reinicio EC2 y restauración independiente antes de aceptar persistencia/recuperación.
 
-Verificar HTTPS, handler/extensiones PHP, mod_rewrite, AllowOverride, usuario/permisos efectivos, recarga de rutas hash, cabeceras MIME, logs de Apache/PHP y caché/CDN de favicon. Comprobar login y permisos con datos ficticios/staging, no usar asistencias reales como smoke test. Un resultado local de sintaxis/build no demuestra estas condiciones.
+## Estado de esta actualización
 
-## Reproducción
-```bash
-python3 tools/audit-debian.py --output .temp/debian-audit.json
-php tools/audit-router.php
-npm run build
-npm test  # crea base aislada; requiere MySQL y permiso para ese flujo
-```
-La auditoría no cambió nombres de recursos, credenciales, permisos, rutas, reglas de negocio ni archivos funcionales. Solo se añadieron herramienta y evidencias/ejemplos de despliegue; los cambios locales anteriores permanecen intactos.
+Se conserva la evidencia obtenida el 9 de noviembre. La documentación de publicación se actualizó el 16 de noviembre a EC2 + Docker; no se repitió la auditoría, no se modificaron rutas del código ni se ejecutaron los comandos Docker anteriores. Los resultados históricos de sintaxis, conteos y herramientas no certifican un despliegue ya realizado.

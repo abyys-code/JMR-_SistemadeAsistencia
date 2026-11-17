@@ -1,6 +1,6 @@
 # 2. Asistencia sin conexión
 
-Estado: En pruebas. Implementación autorizada y realizada; pruebas locales correctas. Pendiente validación en Android/iPhone físicos y hosting HTTPS de destino.
+Estado: En pruebas. Implementación autorizada y realizada; pruebas locales correctas. Pendiente validación en Android/iPhone físicos y HTTPS de destino en EC2 + Docker.
 
 ## Resultado de la implementación
 La sección de propuesta que sigue conserva el análisis y sus decisiones. La autorización posterior fue «LISTO ENTONCES implementemos el plan».
@@ -22,7 +22,7 @@ La recuperación tras autenticación se conecta en `main.js` y `authService.js`.
 - Vista docente contra PHP y MySQL aislados: acceso, cambio de una marca a falta, confirmación habitual, guardado y resultado «Sincronizado» correctos; se conservaron justificaciones y la sección de Secundaria.
 - Se detectó una URL base inválida al registrar el worker en desarrollo; se corrigió resolviendo la URL contra location antes de usar su directorio. Se comprobó luego la carga del login y del registro docente.
 
-No se verificaron dispositivos Android/iPhone físicos, suspensión/terminación real del navegador, entrega nativa de Background Sync con página cerrada, almacenamiento lleno, ni el hosting final en subcarpeta. La prueba de fallo de red de la cola usa respuestas simuladas; no se afirma haber probado el corte de red completo del teléfono. No se garantiza apertura desde cero sin conexión ni sincronización con sesión expirada. Estas limitaciones impiden dar por completada la validación de despliegue.
+No se verificaron dispositivos Android/iPhone físicos, suspensión/terminación real del navegador, entrega nativa de Background Sync con página cerrada, almacenamiento lleno, ni el destino final EC2 + Docker. La prueba de fallo de red de la cola usa respuestas simuladas; no se afirma haber probado el corte de red completo del teléfono. No se garantiza apertura desde cero sin conexión ni sincronización con sesión expirada. Estas limitaciones impiden dar por completada la validación de despliegue.
 
 ## Aclaración de responsabilidades y alcance aprobado para análisis
 El docente realiza el registro ordinario diario de Primaria. La AUXILIAR conserva íntegramente sus permisos actuales para consultar, supervisar, corregir y justificar, incluidas jornadas virtuales y justificaciones como FUT. Se conservan PRESENTE, TARDANZA, FALTA y JUSTIFICADO con sus validaciones e historial actuales. Se retira expresamente la propuesta anterior de restringir a la auxiliar. No se modificarán permisos ni reglas de Primaria, Secundaria, cierres o justificaciones como parte de esta mejora.
@@ -106,11 +106,11 @@ Sesión PHP actual: cookie HttpOnly de sesión y CSRF gestionado por `Session.ph
 - Nuevos módulos pequeños propuestos `frontend/src/services/attendanceOfflineStore.js` y `attendanceSync.js`: IndexedDB, cola única y reintentos compartidos por página y worker.
 - `frontend/src/services/attendanceService.js`: envío con identidad propietaria y confirmación de resultados; reutilizar el endpoint actual.
 - `frontend/src/main.js` y, solo si resulta necesario, `authService.js`: activar recuperación/sincronización tras autenticación y coordinar cierre de sesión sin perder pendientes.
-- `frontend/public/attendance-sw.js`: worker mínimo propuesto para eventos sync, sin interceptación general de fetch ni caché de respuestas autenticadas. Verificar publicación, alcance y MIME del archivo en hosting.
+- `frontend/public/attendance-sw.js`: worker mínimo propuesto para eventos sync, sin interceptación general de fetch ni caché de respuestas autenticadas. Verificar publicación, alcance y MIME del worker generado dentro de la imagen `app` servida en EC2.
 - `backend/app/Models/Attendance.php` y, si hace falta transportar campos, `AttendanceController.php`: reconocimiento idempotente y comprobación de cuenta, conservando permisos, revisiones y transacciones existentes.
 - Pruebas específicas de almacenamiento, respuesta perdida, concurrencia y permisos; este documento y el índice de progreso.
 
-No se propone modificar el esquema MySQL, instalar dependencias, añadir AWS ni procesos permanentes. PHP solo procesa peticiones normales; IndexedDB y el worker consumen recursos del dispositivo en operaciones breves. El hosting debe servir HTTPS, PHP/MySQL y el worker como JavaScript del mismo origen. Registro de worker no exige manifiesto, instalación PWA ni aplicación móvil.
+La funcionalidad offline no requiere cambios de esquema ni nuevos servicios de servidor. PHP procesa peticiones normales; IndexedDB y el worker consumen recursos del dispositivo. En la arquitectura definitiva, `app` sirve HTTPS, PHP y el worker como JavaScript del mismo origen, mientras `db` ejecuta MySQL en la misma EC2. Seguir la [guía EC2 + Docker](../despliegue/guia_ec2_docker.md). Registrar el worker no exige manifiesto, instalación PWA ni aplicación móvil.
 
 ## Implementación y pruebas
 En la etapa inicial se hizo análisis documental. Tras la autorización se implementó y probó lo indicado en «Resultado de la implementación» y «Verificación efectivamente ejecutada».

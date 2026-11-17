@@ -5,6 +5,8 @@
 **Fecha de elaboración:** Octubre 2026  
 **Revisión de organización:** 16 de octubre de 2026
 
+**Actualización de despliegue:** 16 de noviembre de 2026; Docker Compose implementado y probado localmente para una EC2, con publicación AWS pendiente.
+
 ---
 
 ## 1. Visión General y Objetivos Técnicos
@@ -55,8 +57,7 @@ SistemaControlDeAsistenciaJMR/
 │   │   └── main.js               # Punto de entrada JavaScript
 │   ├── index.html                # Documento HTML principal
 │   ├── package.json              # Dependencias y scripts npm
-│   ├── vite.config.js            # Configuración de Vite
-│   └── .env.example              # Variables de entorno frontend
+│   └── vite.config.js            # Configuración Vite; entorno central en la raíz
 │
 ├── backend/                      # API Backend PHP MVC
 │   ├── app/
@@ -70,11 +71,11 @@ SistemaControlDeAsistenciaJMR/
 │   ├── composer.json             # Autoloading PSR-4 ("App\\": "app/")
 │   ├── bootstrap.php             # Entorno y autoload
 │   ├── bin/                      # Herramientas locales, fuera de public
-│   ├── tests/                    # Pruebas separadas de la aplicación
-│   └── .env.example              # Variables de entorno backend
+│   └── tests/                    # Pruebas separadas de la aplicación
 │
 ├── database/
-│   └── bd.sql                    # Script DDL oficial intacto
+│   ├── sigae_db_actualizada.sql   # Esquema completo para una base nueva
+│   └── migrations/               # Cambios separados; ejecutar solo los pendientes
 │
 ├── docs/                         # Documentación técnica
 │   ├── arquitectura/
@@ -82,6 +83,7 @@ SistemaControlDeAsistenciaJMR/
 │   └── despliegue/
 │
 ├── README.md                     # Alcance y especificación institucional
+├── .env.example                  # Única plantilla; PHP, Vite y generación Docker
 └── .gitignore                    # Reglas de exclusión para Git
 ```
 
@@ -89,7 +91,7 @@ SistemaControlDeAsistenciaJMR/
 
 ## 4. Estrategia de Navegación: Hash Routing SPA
 
-Para maximizar la confiabilidad en hostings compartidos donde no siempre es posible manipular configuraciones de servidores web, se implementó un sistema de navegación por **Hash Routing (`#/ruta`)**:
+La aplicación conserva **Hash Routing (`#/ruta`)** al publicarse mediante Apache en el contenedor `app` de EC2:
 - **Ventajas:**
   - No requiere redirecciones del lado del servidor para las rutas del frontend.
   - Al recargar la página (`F5`), el servidor siempre entrega `index.html` y el cliente interpreta el fragmento `#/...` en el navegador.
@@ -111,10 +113,12 @@ Se mantienen controladores, modelos y middleware porque su separación tiene uti
 
 Los prototipos Figma/React y sus configuraciones se retiraron. La raíz delega los comandos de desarrollo y compilación en frontend/. Las secciones se habilitan por periodo mediante secciones_periodos; tutorias conserva reasignaciones finalizadas. Cursos, asignaciones_docentes y horarios_clase se conservan para consulta histórica, sin gestionar permisos de asistencia. El SQL completo y la migración separada están indicados en README.md.
 
-## 6. Consideraciones para Hosting Compartido (cPanel)
+## 6. Despliegue definitivo: EC2 + Docker Compose
 
-- **Límites de Recursos:** Almacenamiento limitado (500 MB) y 10 GB de transferencia mensual.
-- **Sin proceso Node.js en producción:** Node.js y Vite se ejecutan exclusivamente en la máquina del desarrollador. Al ejecutar `npm run build`, se genera una carpeta `dist/` con archivos HTML, CSS y JS 100% estáticos y optimizados (~50 KB gzipped).
-- **Subida a cPanel:**
-  - Los archivos de `frontend/dist/` se colocan en la carpeta pública deseada (ej. `public_html/`).
-  - La carpeta `backend/` se sube al hosting y se expone `backend/public/` para el consumo de la API.
+Una EC2 Linux alojará todos los servicios: `app` reúne Apache, frontend compilado y PHP MVC; `db` ejecuta MySQL; `backup` realiza copias programadas. Node y Vite se utilizan en la etapa Docker de compilación; el runtime conserva el resultado completo de `frontend/dist/`, incluidos branding, audios y recursos offline.
+
+Apache publicará HTTPS y `/api` bajo un mismo dominio. `app` y `db` se comunicarán mediante `db:3306` en una red Docker interna; MySQL no publicará puertos en EC2. La configuración privada se montará como solo lectura usando el lector `.env` existente, sin modificaciones de lógica de negocio.
+
+MySQL, sesiones, contadores de login y respaldos utilizarán volúmenes con nombres estables, externos al ciclo de vida de Compose y alojados en EBS cifrado. Verificar `DeleteOnTermination=false`, respaldos consistentes, snapshots y restauración aislada. Una sola instancia es un punto común de interrupción, por lo que persistencia y reinicio automático no equivalen a alta disponibilidad.
+
+La capacidad se ajustará al consumo conjunto de PHP, MySQL y sistema. El [análisis principal](../../Analisis%20despliege.md) define seguridad, recursos y costos; el [plan Docker](../despliegue/plan-docker.md) y la [guía operativa](../despliegue/guia_ec2_docker.md) describen la implementación y los pasos restantes de publicación. La verificación local no certifica capacidad ni un despliegue realizado en AWS.

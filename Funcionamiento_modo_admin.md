@@ -168,85 +168,62 @@ El almacenamiento debe contemplar aplicación, base de datos, índices, logs, se
 
 Las sesiones y el limitador de login usan archivos locales. Una única instancia web simplifica su funcionamiento; escalar horizontalmente requeriría revisar almacenamiento/afinidad de sesiones y limitación de intentos. No se propone introducir esa infraestructura en esta fase.
 
-### 5.2. Alternativa A: VPS, como comparación técnica
+### 5.2. Arquitectura definitiva: una EC2 con Docker Compose
 
-Esta alternativa responde a la comparación solicitada; no reemplaza la arquitectura de producción EC2 + RDS establecida previamente.
-
-| Recurso | Mínimo orientativo para demostración | Recomendación inicial para operación pequeña |
-|---|---|---|
-| CPU | 2 vCPU compartidas | 2 vCPU con margen y medición de uso |
-| RAM | 2 GiB si web y base comparten VPS, con baja concurrencia | 4 GiB si web y base comparten equipo; separar base si crecen carga o requisitos |
-| Disco | 20–30 GiB SSD, sujeto al tamaño real del respaldo | 40 GiB SSD iniciales, crecimiento supervisado y respaldo fuera del equipo |
-| Sistema | Linux LTS mantenido | Linux LTS mantenido con actualizaciones y acceso administrativo restringido |
-| Web | Apache con reescritura y PHP | Apache + PHP-FPM/OPcache, límites de procesos según memoria |
-| PHP | El código declara 8.1 o superior; no usar ese mínimo como recomendación de seguridad | PHP 8.4 con parches vigentes, previa prueba de compatibilidad |
-| Node | Solo para instalar dependencias existentes y compilar | Node 24 LTS o una línea LTS compatible con el bloqueo; puede compilarse fuera del VPS |
-| Base | MySQL candidato, después de validar el esquema | MySQL 8.4 candidato; no dar por probada la migración desde MariaDB |
-| HTTPS | Certificado válido y renovación | HTTPS obligatorio, redirección HTTP y cookie segura |
-| Operación | Logs, almacenamiento temporal y sesiones escribibles por PHP | Backups externos, restauración ensayada, monitoreo y alertas de capacidad |
-
-Son estimaciones de dimensionamiento, **no resultados de una prueba de carga**. Un reporte de decenas de miles de filas o varias importaciones simultáneas puede requerir más recursos. El navegador utiliza su propia cámara y decodifica QR; no hace falta una GPU en el servidor.
-
-PHP 8.2 tiene soporte de seguridad hasta diciembre de 2026 según el calendario oficial; la instalación local 8.2.12 no debe copiarse a producción como versión recomendada. Node recomienda líneas LTS para producción. Fuentes: [versiones soportadas de PHP](https://www.php.net/supported-versions.php), [versiones de Node.js](https://nodejs.org/en/about/previous-releases).
-
-### 5.3. Alternativa B: AWS EC2 + RDS MySQL
-
-La arquitectura objetivo mantiene **aplicación y base íntegramente en AWS**. La computadora local solo puede ser origen de una migración inicial; no será parte del funcionamiento publicado.
+La producción alojará frontend, backend y MySQL en contenedores dentro de una única Amazon EC2 Linux. `app` reunirá Apache, frontend compilado y PHP; `db` será el único MySQL operativo; `backup` generará copias programadas. La computadora local será solo un posible origen de migración inicial.
 
 ```mermaid
 flowchart TB
-    B[Navegadores] -->|HTTPS 443| E
-    subgraph VPC[VPC de SIGAE]
-        subgraph PUBLICA[Subred pública]
-            E[EC2: Apache, frontend compilado y PHP]
+    B["Navegadores"] -->|HTTPS 443| A
+    subgraph E["Única EC2 Linux: Docker Compose"]
+        A["app: Apache + frontend compilado + PHP"]
+        subgraph N["Red Docker interna de datos"]
+            D[("db: MySQL")]
+            C["backup: copias programadas"]
         end
-        subgraph PRIVADAS[Grupo de subredes privadas en dos AZ]
-            D[(RDS for MySQL; acceso público desactivado)]
-        end
-        E -->|3306 privado; origen SG de EC2| D
+        A -->|"db:3306 sin puerto publicado"| D
+        C -->|"Dump consistente"| D
+        D --> V[("Volumen MySQL persistente")]
+        A --> S[("Sesiones y temporales persistentes")]
+        C --> R[("Respaldos privados")]
     end
-    I[Internet Gateway] --- PUBLICA
+    P["EBS cifrado, conservado y con snapshots"] --- V
+    P --- S
+    P --- R
 ```
 
-| Componente | Demostración económica | Inicio recomendado, sujeto a medición |
-|---|---|---|
-| EC2 | `t3.micro`: 2 vCPU, 1 GiB; compilar fuera y limitar concurrencia PHP | `t3.small`: 2 vCPU, 2 GiB para mayor margen de aplicación |
-| EBS | 20 GiB gp3 | 20–30 GiB gp3 y supervisión de ocupación |
-| RDS | MySQL 8.4 candidato, `db.t4g.micro`, Single-AZ, almacenamiento inicial compatible | Evaluar `db.t4g.small` si memoria/conexiones/reportes lo requieren |
-| Alta disponibilidad | Single-AZ para economía; no equivale a tolerancia a caída de AZ | Multi-AZ solo con presupuesto y necesidad institucional justificados |
-| Red | EC2 pública; RDS privada; grupo de subredes en dos zonas | Mismo aislamiento, DNS y reglas mínimas |
-| Respaldo | Retención corta y restauración validada antes de usar información real | Política institucional de retención y copia/recuperación probada |
+La red de datos será `internal: true`; MySQL no publicará 3306. El Security Group permitirá HTTPS, HTTP solo para redirección/validación cuando corresponda y SSH únicamente desde una IP administrativa concreta. Frontend y API compartirán dominio y `/api`, conservando cookies, CSRF, HashRouter y funcionamiento offline.
 
-El grupo de subredes de RDS debe cubrir al menos dos zonas en la configuración ordinaria de una VPC, incluso si la instancia es Single-AZ. Esto no convierte la instancia en Multi-AZ. Fuente: [RDS dentro de una VPC](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html).
+### 5.3. Recursos y persistencia
 
-Reglas propuestas: SG de EC2 con `443` público, `80` solo para redirección/renovación cuando corresponda y administración restringida; SG de RDS con `3306` **exclusivamente desde el SG de EC2**. RDS sin IP pública. No se necesitan NAT Gateway ni balanceador para esta configuración inicial. La base privada no necesita salir a Internet a través de NAT para aceptar conexiones de EC2 dentro de la VPC.
+| Componente | Configuración prevista |
+| --- | --- |
+| EC2 | Ensayo económico con 2 vCPU/2 GiB; aumentar la memoria de la misma instancia si PHP, MySQL y backups lo requieren. No es capacidad certificada. |
+| Disco | 40 GiB gp3 cifrados iniciales para sistema, imágenes, datos, logs y respaldos; ajustar al inventario real. |
+| MySQL | Imagen oficial 8.4 candidata, revisión/digest fijados y volumen `sigae_mysql_data` en `/var/lib/mysql`. |
+| Sesiones/limitador | Volúmenes privados con rutas estables, permisos del usuario PHP y limpieza controlada. |
+| HTTPS | Certificado válido, estado de renovación persistente y recarga de Apache. |
+| Copias | Dump diario consistente, siete diarios/cuatro semanales, snapshots privados y recuperación ensayada. |
 
-Publicar únicamente los directorios públicos pertinentes: nunca `.env`, `.git`, respaldos SQL, sesiones, fixtures de pruebas ni la raíz completa del repositorio. Configurar HTTPS en EC2, permisos de archivos, usuario de base con privilegios mínimos y protección de secretos fuera de Git. La conexión actual usa PDO con zona explícita `-05:00`, pero no declara opciones de certificado TLS de RDS; esa integración debe validarse y prepararse en una futura fase autorizada, no asumirse ya implementada.
+Los volúmenes de producción se declararán externos a Compose con nombres explícitos; recrear contenedores no debe crear otra base ni perder sesiones. Verificar EBS `DeleteOnTermination=false` y protección de terminación. Un volumen conservado no es una copia de seguridad: proteger también la configuración y la clave QR y mantener una copia cifrada fuera del volumen operativo.
 
-### 5.4. Costos y nivel gratuito
+No se requieren cambios de páginas, modelos o conexión PDO para usar `DB_HOST=db`. El backend ya lee un `.env` privado, que se montará como solo lectura fuera del directorio público. Se conservarán permisos y CSRF, y no se expondrán tests, SQL, sesiones, respaldos, `.git` ni secretos. Node se utilizará en la construcción; el runtime servirá los archivos compilados.
 
-No se accedió a la cuenta AWS: se desconocen fecha de alta, créditos, elegibilidad, región y consumos previos. No se afirma que EC2 o RDS sean gratuitos para esta cuenta.
+### 5.4. Costos y disponibilidad
 
-AWS anuncia para nuevas cuentas elegibles USD 100 iniciales y hasta USD 100 adicionales, con un plan gratuito de hasta seis meses sujeto a sus condiciones. Deben revisarse el plan real y las condiciones de uso antes de crear recursos. Fuentes: [anuncio del programa](https://aws.amazon.com/about-aws/whats-new/2025/07/aws-free-tier-credits-month-free-plan/), [condiciones oficiales](https://aws.amazon.com/free/terms/).
+El costo incluye una EC2, el EBS que contiene todos los datos, una IPv4, snapshots y cargos adicionales de transferencia, dominio y CPU excedente si corresponden. El [análisis de despliegue](Analisis%20despliege.md) contiene supuestos, fuentes y presupuesto de referencia; no se verificaron créditos ni gratuidad de la cuenta.
 
-Como referencia de presupuesto, una `t3.micro` Linux cuesta USD 0.0104/h en la tabla pública consultada: unas **USD 7.59 por 730 horas**, solo cómputo. Una IPv4 pública a USD 0.005/h añade unas **USD 3.65**. EBS gp3 de 20 GiB, usando la referencia regional de USD 0.08/GiB-mes, añade **USD 1.60**. El subtotal es aproximadamente **USD 12.84 al mes antes de RDS, respaldos, dominio, transferencia, impuestos y otros cargos**. No es el costo total de SIGAE. Fuentes: [EC2 T3](https://aws.amazon.com/ec2/instance-types/t3/), [IPv4 pública](https://aws.amazon.com/vpc/pricing/), [EBS](https://aws.amazon.com/ebs/pricing/).
+Para ahorrar, mantener un solo Apache, limitar procesos/conexiones según memoria, rotar logs, acotar retención y construir imágenes fuera de la EC2 operativa. Evitar apagados durante registro o sincronización. Detener EC2 no elimina cargos de EBS, snapshots o una Elastic IP retenida.
 
-Para completar la referencia con la base obligatoria, el análisis de despliegue existente verificó en el [catálogo público de RDS para us-east-1](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/us-east-1/index.json), publicación `2026-11-13T21:52:33Z`, `db.t4g.micro` MySQL Single-AZ a USD 0.016/h y almacenamiento gp3 a USD 0.115/GB-mes. Son tarifas públicas documentadas, no una cotización personalizada ni un consumo comprobado en la cuenta.
-
-| Escenario sin promociones, región de referencia us-east-1 | Base mensual aproximada | No incluido |
-|---|---|---|
-| Continuo, 730 h: EC2 t3.micro + RDS t4g.micro + EBS 20 GiB + RDS 20 GB + IPv4 | **USD 26.82** | Backups facturables, transferencia, DNS, impuestos y otros consumos |
-| Demostración, 176 h de ambas instancias e IPv4 automática; almacenamiento todo el mes | **USD 9.43** | Mismos extras; detener cómputo no elimina almacenamiento |
-
-El presupuesto ampliado, condiciones y escenarios están desarrollados en `Analisis despliege.md`; no se reescribió ese archivo en esta fase. No extrapolar tarifas entre regiones ni descontar créditos desconocidos. Debe revisarse también la modalidad de créditos CPU de las instancias burstable y confirmar las tarifas vigentes al contratar.
-
-Para demostraciones puede reducirse el tiempo encendido, pero detener RDS no elimina cargos de almacenamiento y tiene límites de duración. No dejar recursos encendidos sin presupuesto/alertas. No se crearon recursos, YAML ni despliegues.
+Una única EC2 concentra la interrupción de web y datos. Reinicio automático de contenedores y volúmenes persistentes no proporcionan alta disponibilidad; deben probarse arranque tras reiniciar EC2 y restauración independiente. Esta revisión de documentación no equivale a ejecutar esas pruebas.
 
 ### 5.5. Compatibilidad y condiciones antes de publicar
 
-La base efectiva de pruebas es MariaDB 10.4.32; RDS MySQL 8.4 es un destino candidato, no una compatibilidad ya certificada. Deben validarse importación del respaldo, columnas generadas, índices únicos con valores `NULL`, claves foráneas compuestas, collations, modos SQL y funciones como `DATE_FORMAT`, `GROUP_CONCAT`, `CURRENT_DATE` y `NOW()`.
+La base de las pruebas históricas fue MariaDB 10.4.32; MySQL 8.4 en un contenedor Linux es el destino a ensayar. Validar importación del respaldo, CHECK, generadas, índices únicos con NULL, claves compuestas, colaciones, SQL_MODE y funciones de las consultas reales. No se ha certificado esa migración por actualizar el diagrama.
 
-La restauración debe hacerse primero en una instancia independiente. Revisar cantidades, restricciones, contraseñas hash, identidad/códigos QR y fechas antes del corte. No convertir masivamente horas históricas. PHP usa `America/Lima`, las sesiones PDO `-05:00`; los `TIMESTAMP` y `DATETIME` exigen tratamientos diferentes. El campo de último acceso se guarda expresamente en UTC y se presenta con `America/Lima`. No se ejecutó una restauración MySQL 8.4 ni una prueba remota desde EC2 en esta fase.
+Restaurar primero en contenedores y volúmenes aislados. Comparar cantidades, restricciones, hashes de contraseñas, identidad/códigos QR y fechas. No convertir masivamente horas: PHP usa America/Lima, PDO -05:00, TIMESTAMP y DATETIME tienen comportamientos distintos y último acceso se guarda expresamente en UTC. En el corte, preservar la clave QR y evitar dos bases aceptando escrituras reales.
+
+La [guía EC2 + Docker](docs/despliegue/guia_ec2_docker.md) y el [plan de implementación](docs/despliegue/plan-docker.md) rigen la publicación prevista. Los resultados funcionales de las secciones siguientes mantienen su alcance local original; no son evidencia de despliegue en contenedores.
 
 ## 6. Inicio de sesión: recorrido real
 
@@ -857,7 +834,7 @@ Las solicitudes anónimas y autenticadas se hicieron contra el mismo proxy `/api
 | Logout y acceso después de logout | `12-cierre-sesion.png`, `13-acceso-restringido.png` | **Verificado** | Logout real; `/auth/me` y `/usuarios` pasan a `401`; ruta protegida vuelve al login |
 | Regreso por botón Atrás/BFCache | — | **No verificado** | Se probó acceso directo después de salir, no ese caso de navegador separado |
 | Excepciones JavaScript de los recorridos ejecutados | — | **Verificado** | CDP no notificó excepciones de ejecución en el recorrido público ni autenticado; `401`/`403` esperados no son fallos |
-| Compatibilidad MySQL 8.4 / AWS | — | **No verificado** | No se restauró en RDS ni se desplegó |
+| Compatibilidad MySQL 8.4 / AWS | — | **No verificado** | No se restauró en MySQL 8.4 Docker ni se desplegó en EC2 |
 
 **Fallidos funcionales:** no fallaron las aserciones de los casos públicos y autenticados ejecutados. Esto no permite extrapolar que todas las operaciones no ejecutadas sean correctas. El bloqueo previo de una herramienta de revisión fue una limitación del procedimiento de acceso, no un error funcional de SIGAE; el login normal autorizado permitió completar este recorrido.
 
@@ -910,7 +887,7 @@ Los siguientes puntos no se corrigieron. Se separan limitaciones intencionales, 
 | Calendario no ejecuta cierre automático | `CalendarioPage.js`, configuración de horarios y rutas | Esperar generación automática de faltas produciría una expectativa incorrecta | Mantener distinción configuración/ejecución; analizar proceso de cierre aparte si se solicita |
 | Fecha inicial en calendario depende del reloj local del navegador | `CalendarioPage.js`, función `localToday()` | Con dispositivo en otra zona o reloj incorrecto, la selección inicial de mes/año podría diferir del servidor | Tomar fecha institucional del backend para la inicialización en una futura mejora; no modificar ahora |
 | Versiones locales no equivalen a plataforma de producción mantenida | PHP local 8.2.12, MariaDB 10.4.32; requisito Composer `>=8.1` | Copiar XAMPP a Internet trasladaría versiones antiguas y una compatibilidad MySQL aún no probada | PHP mantenido con parches y ensayo de restauración MySQL 8.4 antes de publicar |
-| Conexión remota cifrada RDS aún por preparar | `Core/Database.php`, `config/database.php` | Configurar host/puerto no demuestra verificación de certificado TLS del destino | Preparar CA/opciones PDO y comprobar cifrado remoto bajo una fase autorizada |
+| Persistencia en Docker pendiente de implementación | `Session.php`, `LoginLimiter.php`, configuración operativa prevista | Recrear contenedores sin volúmenes perdería sesiones, contadores y datos MySQL | Usar volúmenes externos en EBS cifrado y ensayar recreación, reinicio y recuperación |
 | Sesiones y limitador almacenados en disco local | `Session.php`, `LoginLimiter.php` | Varias EC2 sin estrategia compartida podrían perder sesión o aplicar límites separados | Mantener una EC2 inicial; revisar coordinación antes de escalar |
 | Estadísticas generales y de jornada tienen bases distintas | `Dashboard.php`, `User::listing()` | Interpretar tarjetas globales como filtros activos o asistencia esperada genera explicaciones incorrectas | Mantener etiquetas/explicación precisa; validar cantidades en próxima prueba autenticada |
 
@@ -920,7 +897,7 @@ El código combina autenticación y autorización backend, CSRF, consultas prepa
 
 ### 21.2. Aspectos no auditados completamente
 
-No se hizo prueba de carga, pentest, revisión exhaustiva de todos los datos legados, validación en Android/iPhone, ensayo HTTPS en producción, restauración RDS, recuperación de respaldos o comparación integral de históricos. Tampoco se comprobó que una instancia institucional distinta tenga todas las migraciones aplicadas por el hecho de que la base de pruebas sí las tenga.
+No se hizo prueba de carga, pentest, revisión exhaustiva de todos los datos legados, validación en Android/iPhone, ensayo HTTPS en producción, restauración de MySQL en contenedores, recuperación de respaldos o comparación integral de históricos. Tampoco se comprobó que una instancia institucional distinta tenga todas las migraciones aplicadas por el hecho de que la base de pruebas sí las tenga.
 
 La consulta efectiva confirmó `tutorias.vigente` generado en la base aislada; no se afirma que exista una discrepancia en ella. Cualquier observación anterior sobre otra instalación necesita una nueva verificación de esa instalación para darse como hallazgo actual.
 

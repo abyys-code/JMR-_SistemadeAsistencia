@@ -1,0 +1,118 @@
+name: sigae
+services:
+  db:
+    image: ${SIGAE_DB_IMAGE:-sigae-db:8.4.13}
+    build: {context: ., dockerfile: docker/mysql/Dockerfile}
+    environment:
+      MYSQL_DATABASE: ${SIGAE_DB_NAME:-sigae_prod}
+      SIGAE_DB_USER: ${SIGAE_DB_USER:-sigae_app}
+      MYSQL_INITDB_SKIP_TZINFO: "1"
+      TZ: America/Lima
+    secrets: [root_password, db_password, backup_password]
+    volumes: [mysql_data:/var/lib/mysql]
+    tmpfs: [/run/sigae]
+    networks: [data]
+    healthcheck:
+      test: [CMD, /opt/sigae/healthcheck.sh]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 768m
+    cpus: 1
+    security_opt: [no-new-privileges:true]
+    logging: &logging
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+  app:
+    image: ${SIGAE_APP_IMAGE:-sigae-app:1.0.0}
+    build:
+      context: .
+      target: production
+      args: {VITE_API_URL: "${VITE_API_URL:-/api}"}
+    environment:
+      SIGAE_TLS: "on"
+      SIGAE_DOMAIN: ${SIGAE_DOMAIN:?Set SIGAE_DOMAIN in .env.docker.prod.local}
+    secrets: [backend_env]
+    ports:
+      - "${SIGAE_BIND_IP:-0.0.0.0}:${SIGAE_HTTP_PORT:-80}:80"
+      - "${SIGAE_BIND_IP:-0.0.0.0}:${SIGAE_HTTPS_PORT:-443}:443"
+    volumes:
+      - php_sessions:/var/www/sigae/backend/storage/sessions
+      - php_tmp:/var/lib/sigae/tmp
+      - certificates:/etc/letsencrypt:ro
+      - acme:/var/www/acme:ro
+    tmpfs: [/run/sigae]
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [web, data]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 512m
+    cpus: 0.75
+    security_opt: [no-new-privileges:true]
+    cap_drop: [NET_RAW]
+    logging: *logging
+  backup:
+    image: ${SIGAE_DB_IMAGE:-sigae-db:8.4.13}
+    build: {context: ., dockerfile: docker/mysql/Dockerfile}
+    entrypoint: [/bin/bash, /opt/sigae/backup.sh]
+    command: [daemon]
+    environment:
+      DB_HOST: db
+      MYSQL_DATABASE: ${SIGAE_DB_NAME:-sigae_prod}
+      SIGAE_BACKUP_HOUR: ${SIGAE_BACKUP_HOUR:-23}
+      TZ: America/Lima
+    secrets: [backup_password]
+    volumes: [backups:/backups]
+    tmpfs: [/run/sigae]
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [data]
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+  certbot:
+    image: certbot/certbot@sha256:c5698da859429ccee0fcc299a8000368198222d1f9e789ab6e388b491e8ce06d
+    profiles: [tls]
+    command: [certonly, --standalone, --non-interactive, --agree-tos, --email, "${ACME_EMAIL:-}", -d, "${SIGAE_DOMAIN:?Set SIGAE_DOMAIN}"]
+    ports: ["${SIGAE_BIND_IP:-0.0.0.0}:${SIGAE_HTTP_PORT:-80}:80"]
+    volumes: [certificates:/etc/letsencrypt, acme:/var/www/acme]
+    networks: [web]
+    logging: *logging
+  certbot-renew:
+    image: certbot/certbot@sha256:c5698da859429ccee0fcc299a8000368198222d1f9e789ab6e388b491e8ce06d
+    entrypoint: [/bin/sh, -c]
+    command:
+      - |
+        trap 'exit 0' TERM INT
+        while :; do
+          certbot renew --webroot --webroot-path /var/www/acme --quiet || echo 'SIGAE certificate renewal failed.' >&2
+          sleep 43200 & wait $$!
+        done
+    volumes: [certificates:/etc/letsencrypt, acme:/var/www/acme]
+    depends_on:
+      app: {condition: service_healthy}
+    networks: [web]
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *logging
+volumes:
+  mysql_data: {external: true, name: "${SIGAE_MYSQL_VOLUME:-sigae_mysql_data}"}
+  php_sessions: {external: true, name: "${SIGAE_SESSIONS_VOLUME:-sigae_php_sessions}"}
+  php_tmp: {external: true, name: "${SIGAE_TMP_VOLUME:-sigae_php_tmp}"}
+  backups: {external: true, name: "${SIGAE_BACKUPS_VOLUME:-sigae_backups}"}
+  certificates: {external: true, name: "${SIGAE_CERTIFICATES_VOLUME:-sigae_certificates}"}
+  acme: {external: true, name: "${SIGAE_ACME_VOLUME:-sigae_acme}"}
+networks:
+  web:
+  data: {internal: true}
+secrets:
+  backend_env: {file: "${SIGAE_PRIVATE_DIR:?Set SIGAE_PRIVATE_DIR}/backend.env"}
+  db_password: {file: "${SIGAE_PRIVATE_DIR:?Set SIGAE_PRIVATE_DIR}/db_password"}
+  root_password: {file: "${SIGAE_PRIVATE_DIR:?Set SIGAE_PRIVATE_DIR}/root_password"}
+  backup_password: {file: "${SIGAE_PRIVATE_DIR:?Set SIGAE_PRIVATE_DIR}/backup_password"}

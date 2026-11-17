@@ -14,40 +14,21 @@ El límite inicial admite 10 intentos por nombre de cuenta y 30 por IP cada 15 m
 
 Todas las operaciones autenticadas que cambien datos deben pasar AuthMiddleware (incluye CSRF) y RoleMiddleware cuando corresponda. La API no habilita CORS abierto; cliente y API deben publicarse en el mismo origen.
 
-## MySQL local en XAMPP
+## Configuración y publicación en EC2 + Docker
 
-1. Activa MySQL en el panel XAMPP. Verifica su host y puerto reales.
-2. Comprueba en phpMyAdmin que sigae_db y las tablas oficiales ya existan. Si la base aún no existe, importa database/bd.sql manualmente una sola vez. No ejecutes el DDL sobre tablas existentes ni borres datos para repetir la importación.
-3. Copia backend/.env.example a backend/.env. Completa DB_HOST, DB_PORT, DB_NAME, DB_USER y DB_PASS con tu configuración. DB_NAME debe ser sigae_db si usaste el DDL oficial. Una contraseña vacía se admite solo si DB_PASS= está explícitamente configurado. No se asume root ni contraseña vacía.
-4. Guarda el archivo fuera de public; ya está excluido por .gitignore. También puedes usar variables del proceso/hosting, que tienen prioridad.
-5. Ejecuta el diagnóstico, que solamente cuenta registros:
+La publicación definitiva alojará frontend, backend y MySQL en una única EC2 Linux con Docker Compose: `app` sirve Apache/PHP y frontend compilado; `db` ejecuta MySQL; `backup` genera copias programadas. Seguir la [guía operativa](guia_ec2_docker.md) y el [plan Docker](plan-docker.md), cuyos archivos todavía están pendientes de implementación.
 
-```powershell
-& C:\xampp\php\php.exe backend/bin/check-database.php
-```
+El backend utilizará `DB_HOST=db`, puerto 3306, usuario limitado y nombre de base propio. La configuración y la clave QR se montarán mediante un archivo privado como `backend/.env`, de solo lectura, que el bootstrap actual ya interpreta. Mantener PDO utf8mb4, la zona -05:00 y PHP America/Lima. No incluir credenciales en frontend ni imágenes.
 
-PDO utiliza utf8mb4 y consultas preparadas nativas. PHP necesita PDO, pdo_mysql, session y mbstring. Composer mantiene App\\ como PSR-4; si Composer no está instalado, el bootstrap conserva el autoload compatible existente.
+MySQL no publicará 3306; `app` publicará HTTPS y `/api` en el mismo dominio. MySQL, sesiones y temporales tendrán volúmenes externos a Compose alojados en EBS cifrado, con conservación al terminar EC2 y backups restaurables. El servidor PHP de desarrollo no se utilizará en producción.
 
-## Ejecución local
+Una instalación nueva importará `database/sigae_db_actualizada.sql` en una base vacía. En una instalación existente, respaldar, ensayar y aplicar únicamente migraciones pendientes. No volver a ejecutar DDL sobre tablas existentes ni utilizar la base institucional para probar.
 
-Desde D:\SistemaControlDeAsistenciaJMR, en una terminal:
+## Desarrollo y alcance de las pruebas históricas
 
-```powershell
-& C:\xampp\php\php.exe -S 127.0.0.1:8000 -t backend/public backend/public/index.php
-```
+Este informe conserva los endpoints y resultados de la fase inicial; no certifica el despliegue Docker ni sustituye la suite actual indicada en README. Las pruebas de base deben ejecutarse con MySQL, credenciales y volúmenes aislados, nunca contra `db` de producción.
 
-En otra terminal, si el frontend aún no está ejecutándose:
-
-```powershell
-cd D:\SistemaControlDeAsistenciaJMR\frontend
-npm run dev
-```
-
-Abre http://localhost:3000/#/auth/login. El proxy /api dirige a PHP:8000 y evita CORS. Vite puede elegir otro puerto si 3000 está ocupado; usa el que informa. Tras cambiar vite.config.js reinicia el proceso Vite existente si no se reinicia automáticamente. No necesitas iniciar Apache para el servidor PHP anterior.
-
-frontend/.env.example fija VITE_API_URL=/api. El cliente usa exclusivamente la API PHP; la configuración obsoleta de modo de datos se retiró en la revisión de organización del 16 de octubre. Para un backend en Apache ajusta VITE_API_PROXY_TARGET a su directorio público (por ejemplo http://localhost/SistemaControlDeAsistenciaJMR/backend/public), sin agregar /api al target. No mezcles hostnames en accesos directos; usa siempre el frontend y su proxy.
-
-Para hosting compila con npm run build y expón solo backend/public; conserva .env, app y bin fuera del directorio público. Publica API y frontend bajo un mismo dominio y ajusta VITE_API_URL al prefijo público real antes de compilar. Apache usa el .htaccess existente para el router. No uses php -S en producción.
+El desarrollo actual puede reproducirse con el servidor PHP local y Vite descritos en README hasta implementar el Compose local. Vite utiliza `/api` y `VITE_API_PROXY_TARGET`; dentro del entorno Docker propuesto apuntará a `http://app`, con acceso desde el navegador por localhost:3000. La imagen final incluirá el frontend compilado, branding y recursos offline completos.
 
 ## Endpoints
 
@@ -113,7 +94,7 @@ Las pruebas contra MySQL y los recorridos visuales por rol quedan pendientes de 
 | 9. Logout e invalidación | Implementado; recorrido con sesión real pendiente |
 | 10. Datos de MySQL | Consultas implementadas, sin mocks; ejecución pendiente |
 
-Al configurar, recorre cada dashboard, prueba contraseña incorrecta y cuenta deshabilitada, modifica manualmente el hash a una ruta administrativa como docente (acceso denegado) y solicita el dashboard administrativo con la misma cookie (403). Recarga después del login y consulta /me. Cierra sesión y vuelve a solicitar /me (401). Compara los totales con las matrículas y calendario vigentes en phpMyAdmin. Verifica un docente sin asignaciones y otro con más de un curso en la misma sección para comprobar el alcance y evitar duplicados.
+Al configurar, recorre cada dashboard, prueba contraseña incorrecta y cuenta deshabilitada, modifica manualmente el hash a una ruta administrativa como docente (acceso denegado) y solicita el dashboard administrativo con la misma cookie (403). Recarga después del login y consulta /me. Cierra sesión y vuelve a solicitar /me (401). En el entorno aislado de ensayo, compara los totales con consultas autorizadas al cliente MySQL del contenedor; no uses producción como fixture. Verifica un docente sin asignaciones y otro con más de un curso en la misma sección para comprobar el alcance y evitar duplicados.
 
 No avanzar a otros módulos hasta completar estas pruebas. La siguiente fase deberá conservar autorización por sección/periodo, CSRF y reglas institucionales de calendario antes de implementar registro de asistencia.
 
@@ -121,6 +102,6 @@ No avanzar a otros módulos hasta completar estas pruebas. La siguiente fase deb
 
 Nuevos: backend/bootstrap.php; Core/Session.php y LoginLimiter.php; Models/User.php y Dashboard.php; Controllers/AuthController.php y DashboardController.php; Middleware/RoleMiddleware.php; backend/bin/check-database.php y create-test-user.php; backend/tests/http-security.mjs; frontend/src/pages/auth/LoginPage.js; frontend/src/utils/escapeHtml.js; este documento y capturas/login-escritorio.png, login-movil.png.
 
-Modificados: backend/public/index.php; routes/api.php; Core/Database.php y Router.php; Middleware/AuthMiddleware.php; config/database.php; composer.json y .env.example; frontend/src/main.js; services/api.js y authService.js; router/index.js y routes.js; components/layout/Layout.js, Header.js y Sidebar.js; pages/dashboard/DashboardPage.js; styles/main.css; vite.config.js y .env.example. frontend/dist se regeneró con la compilación y está excluido de control de versiones.
+Modificados en la fase histórica: backend/public/index.php; routes/api.php; Core/Database.php y Router.php; Middleware/AuthMiddleware.php; config/database.php; composer.json; frontend/src/main.js; services/api.js y authService.js; router/index.js y routes.js; components/layout/Layout.js, Header.js y Sidebar.js; pages/dashboard/DashboardPage.js; styles/main.css y vite.config.js. La configuración de ejemplo se encuentra ahora unificada en `.env.example` de la raíz. frontend/dist se regeneró con la compilación y está excluido de control de versiones.
 
 sudo /opt/lampp/bin/php -S 127.0.0.1:8000 -t backend/public backend/public/index.php

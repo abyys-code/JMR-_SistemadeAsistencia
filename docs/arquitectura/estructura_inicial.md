@@ -8,9 +8,10 @@ Este documento, originalmente dedicado al scaffold inicial, refleja la organizac
 
 ## Aplicación operativa
 
+La plantilla actual es únicamente `.env.example` en la raíz; los componentes ya no mantienen ejemplos separados. Los archivos privados existentes se conservan como alternativa compatible mientras no se configure un `.env` central.
+
 ```text
 frontend/
-├── .env.example
 ├── index.html
 ├── package.json
 ├── package-lock.json
@@ -52,7 +53,6 @@ frontend/
         └── validators.js
 
 backend/
-├── .env.example
 ├── bootstrap.php
 ├── composer.json
 ├── config/database.php
@@ -126,4 +126,4 @@ Desde la raíz, inicia PHP si todavía no está ejecutándose:
 & C:\xampp\php\php.exe -S 127.0.0.1:8000 -t backend/public backend/public/index.php
 ```
 
-Desde `frontend/`, ejecuta `npm run dev` o `npm run build`. El frontend operativo usa su propia configuración Vite, Tailwind v4 y el proxy `/api`; el scaffold React de la raíz conserva su configuración separada. Consulta `docs/despliegue/guia_cpanel.md` para despliegue y los informes funcionales para las pruebas de cada módulo.
+Desde `frontend/`, ejecuta `npm run dev` o `npm run build` para desarrollo. La publicación definitiva utilizará una EC2 con Docker Compose: frontend/PHP en `app`, MySQL en `db` y volúmenes persistentes sobre EBS. La estructura inicial descrita arriba es histórica; el frontend operativo sigue siendo JavaScript/Vite. Consulta la [guía EC2 + Docker](../despliegue/guia_ec2_docker.md) para la implementación pendiente y los informes funcionales para sus evidencias locales.

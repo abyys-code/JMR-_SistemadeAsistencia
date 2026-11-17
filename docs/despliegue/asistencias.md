@@ -154,7 +154,7 @@ El navegador utilizó otro Vite en el puerto 3002 con `VITE_API_PROXY_TARGET=htt
 
 Verificaciones de navegador realizadas: inicio de sesión docente, navegación, selección de sección, filtros, marcación de Presente, guardado real de una corrección y actualización de lista/contadores. No se capturaron errores o avisos de consola en ese flujo. La recarga conservó la sesión. Se verificó el diseño móvil con viewport solicitado de 390×844; el área útil de 375 píxeles no mostró desbordamiento horizontal general. Las tablas tienen desplazamiento horizontal interno. Las capturas contienen únicamente datos ficticios de la base aislada.
 
-Los flujos de auxiliar, administrador, justificación y Secundaria virtual se ejecutaron por HTTP y modelos, no mediante todos sus formularios de navegador. No se probó cPanel ni carga de producción. No se hicieron registros de asistencia de prueba sobre datos institucionales.
+Los flujos de auxiliar, administrador, justificación y Secundaria virtual se ejecutaron por HTTP y modelos, no mediante todos sus formularios de navegador. No se probó EC2/Docker ni carga de producción. El despliegue definitivo seguirá la [guía EC2 + Docker](guia_ec2_docker.md), conservando PHP y MySQL en la misma instancia con volúmenes persistentes. No se hicieron registros de asistencia de prueba sobre datos institucionales.
 
 Al revisar la base institucional, sus conteos continuaban iguales a los iniciales: 3 asistencias, 3 justificaciones, 4 matrículas y 9 fechas de calendario. No se ejecutó una corrección de sus valores históricos.
 
