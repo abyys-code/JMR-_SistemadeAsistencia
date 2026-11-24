@@ -4,16 +4,17 @@ import {jsPDF} from '../node_modules/jspdf/dist/jspdf.es.min.js';
 import QRCode from '../node_modules/qrcode/lib/index.js';
 const source=await readFile(new URL('../src/utils/qrDocument.js',import.meta.url),'utf8');
 const mod=await import('data:text/javascript;base64,'+Buffer.from(source.replace(/^import .*;$/gm,'')).toString('base64'));
-const fonts=await Promise.all(['Regular','Bold'].map(async style=>(await readFile(new URL(`../src/assets/fonts/Carlito-${style}.ttf`,import.meta.url))).toString('base64')));
 const png=await QRCode.toBuffer('SIGAE-FICTICIO-PRUEBA-QR',{errorCorrectionLevel:'M',margin:4,scale:10});
 const item={anio:2026,nivel:'Primaria',grado:'1er Grado',seccion:'A',name:'Muñoz Pérez, María José ÁÉÍÓÚ ü',png:new Uint8Array(png)};
-for(const [count,expected] of [[1,1],[12,1],[13,2]]){const pdf=mod.composeQrPdf(Array.from({length:count},()=>({...item})),jsPDF,fonts);assert.equal(pdf.getNumberOfPages(),expected);assert.equal(pdf.internal.pageSize.getWidth(),595.3);assert.match(pdf.output(),/^%PDF/);}
-assert.equal(mod.composeQrPdf([item,{...item,seccion:'B'},{...item,anio:2027}],jsPDF,fonts).getNumberOfPages(),3);
-assert.throws(()=>mod.composeQrPdf([],jsPDF,fonts));
+for(const [count,expected] of [[1,1],[12,1],[13,2]]){const pdf=mod.composeQrPdf(Array.from({length:count},()=>({...item})),jsPDF);assert.equal(pdf.getNumberOfPages(),expected);assert.equal(pdf.internal.pageSize.getWidth(),595.3);assert.match(pdf.output(),/^%PDF/);}
+assert.equal(mod.composeQrPdf([item,{...item,seccion:'B'},{...item,anio:2027}],jsPDF).getNumberOfPages(),3);
+assert.throws(()=>mod.composeQrPdf([],jsPDF));
+assert.throws(()=>mod.composeQrPdf([{...item,name:'Nombre 漢'}],jsPDF),/caracteres no compatibles/);
+
 const long={...item,name:'María José Muñoz Pérez de los Ángeles '.repeat(2)};
-assert.equal(mod.composeQrPdf(Array.from({length:12},()=>long),jsPDF,fonts).getNumberOfPages(),1);
+assert.equal(mod.composeQrPdf(Array.from({length:12},()=>long),jsPDF).getNumberOfPages(),1);
 await mkdir(new URL('../../.temp/',import.meta.url),{recursive:true});
-await writeFile(new URL('../../.temp/qr-ficticio.pdf',import.meta.url),new Uint8Array(mod.composeQrPdf([item],jsPDF,fonts).output('arraybuffer')));
+await writeFile(new URL('../../.temp/qr-ficticio.pdf',import.meta.url),new Uint8Array(mod.composeQrPdf([item],jsPDF).output('arraybuffer')));
 console.log('PASS PDF: 1/12/13 tarjetas, grupos/años, A4, nombres españoles y largos, PDF ficticio generado.');
 
 // Exercise the real modal handler with controlled services; no network or real QR writes.
@@ -37,3 +38,4 @@ revoked=false;fail=true;await values.button.onclick();assert.equal(downloads.len
 values['[data-level]'].value='';await values.button.onclick();assert.match(values['[data-error]'].textContent,/nivel académico/);
 console.log('PASS flujo real con dobles: generación faltante, reutilización, segunda descarga, paginación filtrada, revocación, errores y nivel obligatorio.');
 delete globalThis.__qrTest;delete globalThis.document;
+
