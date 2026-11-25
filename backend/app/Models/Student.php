@@ -32,11 +32,28 @@ class Student extends BaseModel
             'estructura_actualizada'=>SchemaVersion::current($this->db),
             'secciones_periodos'=>$this->query('SELECT seccion_id,anio_escolar_id,estado FROM '.SchemaVersion::periods($this->db).' sp')];
     }
-    public function listing(array $filters): array
+    public function auxCatalog(array $data): array
+    {
+        $level=\App\Services\AuxiliaryScope::level($this->db);
+        $data['niveles']=array_values(array_filter($data['niveles'],fn($n)=>(int)$n['id']===$level));
+        $data['grados']=array_values(array_filter($data['grados'],fn($g)=>(int)$g['nivel_id']===$level));
+        $grades=array_column($data['grados'],'id');
+        $data['secciones']=array_values(array_filter($data['secciones'],fn($s)=>in_array($s['grado_id'],$grades)));
+        $sections=array_column($data['secciones'],'id');
+        $data['secciones_periodos']=array_values(array_filter($data['secciones_periodos'],fn($s)=>in_array($s['seccion_id'],$sections)));
+        return $data;
+    }
+    public function listing(array $filters, bool $auxiliary=false): array
     {
         $page=isset($filters['page']) ? StudentInput::id($filters['page'],'página') : 1;
         $year=empty($filters['anio_escolar_id']) ? 0 : StudentInput::id($filters['anio_escolar_id'],'año');
+        if($auxiliary)$year=\App\Services\AuxiliaryScope::year($this->db,$year?:null);
         $params=[$year]; $where=" WHERE e.estado='ACTIVO'";
+        if($auxiliary){
+            $level=(int)\App\Services\AuxiliaryScope::level($this->db);
+            $where.=' AND '.\App\Services\AuxiliaryScope::enrollmentPredicate($this->db).' AND n.id='.$level;
+            $where.=' AND NOT EXISTS (SELECT 1 FROM matriculas m2 JOIN secciones s2 ON s2.id=m2.seccion_id JOIN grados g2 ON g2.id=s2.grado_id WHERE m2.estudiante_id=e.id AND m2.anio_escolar_id=m.anio_escolar_id AND m2.id>m.id AND g2.nivel_id='.$level.' AND '.\App\Services\AuxiliaryScope::enrollmentPredicate($this->db,'m2').')';
+        }
         if ($year) $where.=' AND m.id IS NOT NULL';
         if (!empty($filters['q'])) {
             $q=StudentInput::text($filters,'q',100); $q=str_replace(['!','%','_'],['!!','!%','!_'],$q);
@@ -53,7 +70,9 @@ class Student extends BaseModel
             $where.=' AND e.estado=?'; $params[]=$filters['estado'];
         }
         foreach (['nivel_id'=>'n.id','grado_id'=>'g.id','seccion_id'=>'s.id'] as $key=>$column) if (!empty($filters[$key])) { $where.=" AND $column=?"; $params[]=StudentInput::id($filters[$key],$key); }
-        $from=' FROM estudiantes e JOIN personas p ON p.id=e.persona_id LEFT JOIN matriculas m ON m.estudiante_id=e.id AND m.anio_escolar_id=? AND ('.SchemaVersion::end($this->db).' IS NULL OR '.SchemaVersion::end($this->db).'>=CURRENT_DATE) AND DATE(m.fecha_matricula)<=CURRENT_DATE LEFT JOIN secciones s ON s.id=m.seccion_id LEFT JOIN grados g ON g.id=s.grado_id LEFT JOIN niveles n ON n.id=g.nivel_id';
+        $from=' FROM estudiantes e JOIN personas p ON p.id=e.persona_id LEFT JOIN matriculas m ON m.estudiante_id=e.id AND m.anio_escolar_id=?';
+        if(!$auxiliary)$from.=' AND ('.SchemaVersion::end($this->db).' IS NULL OR '.SchemaVersion::end($this->db).'>=CURRENT_DATE) AND DATE(m.fecha_matricula)<=CURRENT_DATE';
+        $from.=' LEFT JOIN anios_escolares y ON y.id=m.anio_escolar_id LEFT JOIN secciones s ON s.id=m.seccion_id LEFT JOIN grados g ON g.id=s.grado_id LEFT JOIN niveles n ON n.id=g.nivel_id';
         $total=(int)$this->query('SELECT COUNT(*) AS total'.$from.$where,$params)[0]['total'];
         $offset=($page-1)*20;
         $rows=$this->query('SELECT e.id,e.codigo_estudiante,e.estado,'.(SchemaVersion::current($this->db)?'e.tiene_discapacidad,e.tipo_discapacidad':'NULL AS tiene_discapacidad,NULL AS tipo_discapacidad').',p.nombres,p.apellidos,p.tipo_documento,p.numero_documento,p.genero,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion'.$from.$where.' ORDER BY p.apellidos,p.nombres,e.id LIMIT 20 OFFSET '.$offset,$params);

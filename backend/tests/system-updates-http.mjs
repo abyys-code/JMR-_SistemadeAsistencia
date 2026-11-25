@@ -33,7 +33,11 @@ const firstUpload=await upload('confirmar');assert.equal(firstUpload.status,200)
 assert.equal((await upload('confirmar')).status,409);
 importReceipt=(await upload('validar')).data.validacion;const secondUpload=await upload('confirmar');assert.equal(secondUpload.status,200);assert.equal(secondUpload.data.acciones.existente,1);
 assert.equal((await admin.request('/estudiantes/qr/regenerar?id='+fixture.student,'POST',{})).status,404);
-const qr1=await admin.request('/estudiantes/qr?id='+fixture.student),qr2=await admin.request('/estudiantes/qr?id='+fixture.student);assert.equal(qr1.status,200);assert.equal(qr2.data.token,qr1.data.token);assert.equal(qr2.data.qr.id,qr1.data.qr.id);
+assert.equal((await admin.request('/estudiantes/qr?id='+fixture.student)).status,200);
+assert.equal((await aux.request('/estudiantes/detalle?id='+fixture.student)).status,403);
+assert.equal((await aux.request('/estudiantes/detalle?id='+fixture.secondaryStudent)).status,200);
+assert.equal((await aux.request('/estudiantes/qr?id='+fixture.student)).status,403);
+const qr1=await admin.request('/estudiantes/qr?id='+fixture.secondaryStudent),qr2=await admin.request('/estudiantes/qr?id='+fixture.secondaryStudent);assert.equal(qr1.status,200);assert.equal(qr2.data.token,qr1.data.token);assert.equal(qr2.data.qr.id,qr1.data.qr.id);
 console.log('PASS: carga multipart Excel, resultado por fila, duplicados sin sobrescribir y recuperación del mismo QR.');
 console.log('PASS: rol, sesión, CSRF, privacidad del padrón y retirada de gestión de cursos/niveles/grados.');
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Lima'}).format(new Date());const query=new URLSearchParams({anio_escolar_id:fixture.year,fecha_inicio:today,fecha_fin:today});
@@ -43,7 +47,7 @@ for(const [client,view]of [[admin,'general'],[aux,'detallado']]){
  assert.equal((await client.request('/reportes/pdf?'+query+'&revision=invalida')).status,409);
 }
 assert.equal((await teacher.request('/reportes?'+query)).status,200);
-const detailedQuery=new URLSearchParams(query);detailedQuery.set('formato','detallado');
+const detailedQuery=new URLSearchParams(query);detailedQuery.set('formato','detallado');detailedQuery.set('nivel_id',fixture.secondary);
 const adminDetailed=await admin.request('/reportes?'+detailedQuery),auxDetailed=await aux.request('/reportes?'+query);
 assert.equal(adminDetailed.status,200);assert.equal(adminDetailed.data.vista,'detallado');assert.deepEqual(adminDetailed.data.matrices,auxDetailed.data.matrices);assert.deepEqual(adminDetailed.data.resumen,auxDetailed.data.resumen);assert.equal(adminDetailed.data.revision,auxDetailed.data.revision);
 for(const kind of ['pdf','excel']){const response=await fetch(base+'/reportes/'+kind+'?'+detailedQuery+'&revision='+adminDetailed.data.revision,{headers:{Cookie:admin.cookie}});assert.equal(response.status,200);const bytes=new Uint8Array(await response.arrayBuffer());if(kind==='pdf'){const text=new TextDecoder().decode(bytes);assert.ok(text.includes('INFORME DETALLADO DE ASISTENCIA'));assert.ok(text.includes('842 595'));}else assert.equal(new TextDecoder().decode(bytes.slice(0,2)),'PK');}
@@ -51,7 +55,7 @@ const generalRevision=(await admin.request('/reportes?'+query)).data.revision;
 assert.equal((await admin.request('/reportes/pdf?'+detailedQuery+'&revision='+generalRevision)).status,409);
 assert.equal((await admin.request('/reportes?'+query+'&formato=invalido')).status,422);
 assert.equal((await aux.request('/reportes?'+query+'&formato=general')).status,403);
-assert.equal((await teacher.request('/reportes?'+detailedQuery)).status,200);
+assert.equal((await teacher.request('/reportes?'+query+'&formato=detallado')).status,200);
 console.log('PASS: administrador consulta y descarga el detallado existente, matrices equivalentes al auxiliar, general intacto y revisión vinculada al formato.');
 const sessionId=admin.cookie.split('=')[1];assert.match(sessionId,/^[a-zA-Z0-9,-]{16,128}$/);const sessionFile=new URL('../../backend/storage/sessions/sess_'+sessionId,import.meta.url);
 const before=await readFile(sessionFile,'utf8');assert.match(before,/last_activity\|i:\d+;/);await writeFile(sessionFile,before.replace(/last_activity\|i:\d+;/,'last_activity|i:'+(Math.floor(Date.now()/1000)-7200)+';'));

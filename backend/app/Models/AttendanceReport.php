@@ -17,7 +17,7 @@ class AttendanceReport extends BaseModel
     {
         $year=CurrentSchoolYear::find($this->db);
         if(($actor['rol']??'')==='DOCENTE')return ['anio_vigente_id'=>$year?(int)$year['id']:null,'anios'=>$year?[$year]:[],'niveles'=>[],'grados'=>[],'secciones'=>[],'secciones_periodos'=>[],'fecha_actual'=>date('Y-m-d')];
-        $data=(new Student($this->db))->catalog();$data['anio_vigente_id']=$year?(int)$year['id']:null;$data['anios']=$year?[$year]:[];
+        $data=(new Student($this->db))->catalog();if(($actor['rol']??'')==='AUXILIAR')$data=(new Student($this->db))->auxCatalog($data);$data['anio_vigente_id']=$year?(int)$year['id']:null;$data['anios']=$year?[$year]:[];
         return $data+['estados'=>self::STATES,'fecha_actual'=>date('Y-m-d')];
     }
     private function filters(array $input):array
@@ -53,6 +53,11 @@ class AttendanceReport extends BaseModel
     public function listing(array $input,string $view='general',?array $actor=null):array
     {
         $teacher=($actor['rol']??'')==='DOCENTE';
+        if(($actor['rol']??'')==='AUXILIAR'){
+            $level=\App\Services\AuxiliaryScope::level($this->db);
+            if(!empty($input['nivel_id'])&&(int)$input['nivel_id']!==$level)throw new HttpException('Nivel no autorizado.',403);
+            $input['nivel_id']=$level;
+        }
         if($teacher){
             foreach(['nivel_id','grado_id','seccion_id','estado','q'] as $key)if(isset($input[$key])&&$input[$key]!=='')throw new HttpException('El docente solo puede seleccionar el periodo.',403);
             if($view!=='detallado')throw new HttpException('El docente utiliza el informe detallado.',403);

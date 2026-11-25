@@ -38,9 +38,9 @@ class StudentController extends BaseController
         $actor=RoleMiddleware::handle(['ADMINISTRADOR','AUXILIAR','DOCENTE']);
         if($actor['rol']==='DOCENTE'){if($action!=='detail')throw new \App\Core\HttpException('Solo consulta individual autorizada.',403);Response::success((new Student())->teacherDetail(StudentInput::id($_GET['id']??null,'estudiante'),$actor['id']));}
         $model=new Student();
-        if ($action==='catalog') Response::success($model->catalog());
-        if ($action==='detail') Response::success($model->detail(StudentInput::id($_GET['id'] ?? null,'estudiante')));
-        Response::success($model->listing($_GET));
+        if ($action==='catalog') Response::success($actor['rol']==='AUXILIAR'?$model->auxCatalog($model->catalog()):$model->catalog());
+        if ($action==='detail'){ $id=StudentInput::id($_GET['id'] ?? null,'estudiante');if($actor['rol']==='AUXILIAR')\App\Services\AuxiliaryScope::student(\App\Core\Database::getConnection(),$id,$_GET['anio_escolar_id']??null);Response::success($model->detail($id));}
+        Response::success($model->listing($_GET,$actor['rol']==='AUXILIAR'));
     }
     public function guardian(): void
     {

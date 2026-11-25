@@ -6,7 +6,7 @@ $runImport=function(array $rows,int $period,bool $preview=false)use($headers,$im
 $snapshot=function()use($db){$out=[];foreach(['personas','estudiantes','matriculas','asistencias','justificaciones','codigos_qr'] as $table)$out[$table]=$db->query('SELECT * FROM '.$table.' ORDER BY id')->fetchAll();return $out;};
 $new=$runImport([$row],$year['id']);check(($new['acciones']['nuevo']??0)===1,'Importación T3: estudiante nuevo');
 $id=(int)$students->listing(['q'=>'83500001'])['items'][0]['id'];$detail=$students->detail($id);$matricula=$detail['matriculas'][0]['id'];
-$attendance->save(['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today,'registros'=>[['matricula_id'=>$matricula,'estado'=>'FALTA','revision'=>null]]],$aux);
+$attendance->save(['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today,'registros'=>[['matricula_id'=>$matricula,'estado'=>'FALTA','revision'=>null]]],$teacher);
 $before=$snapshot();$repeat=$runImport([$row],$year['id']);check(($repeat['acciones']['existente']??0)===1&&$snapshot()===$before,'Importación T3: mismo Excel no duplica ni cambia historial');
 foreach([1=>'Apellido cambiado',2=>'Nombre cambiado'] as $column=>$value){$changed=$row;$changed[$column]=$value;rejects(fn()=>$runImport([$changed],$year['id']),422,'Importación T3: discrepancia de identidad rechazada');check($snapshot()===$before,'Importación T3: rechazo conserva todas las tablas');}
 $changed=$row;$changed[5]='B';rejects(fn()=>$runImport([$changed],$year['id']),422,'Importación T3: cambio de sección en mismo año rechazado');check($snapshot()===$before,'Importación T3: matrícula anterior intacta');

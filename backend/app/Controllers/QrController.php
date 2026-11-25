@@ -10,6 +10,7 @@ class QrController extends BaseController
     public function student(bool $write=false,string $action=''):void
     {
         $user=RoleMiddleware::handle($write?['ADMINISTRADOR']:['ADMINISTRADOR','AUXILIAR']);$id=StudentInput::id($_GET['id']??null,'estudiante');$model=new StudentQr();
+        if($user['rol']==='AUXILIAR')\App\Services\AuxiliaryScope::student(\App\Core\Database::getConnection(),$id,$_GET['anio_escolar_id']??null);
         Response::success($write?$model->manage($id,$action,$this->getJsonInput(),$user['id']):$model->detail($id));
     }
     public function entry(bool $write=false):void

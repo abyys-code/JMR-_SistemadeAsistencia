@@ -15,13 +15,13 @@ export async function renderReportesPage(){
   const teacher=authService.getCurrentUser().rol==='DOCENTE',auxiliary=teacher||authService.getCurrentUser().rol==='AUXILIAR';let detailed=auxiliary;
   const page=document.createElement('section');page.className='space-y-5 min-w-0';page.textContent='Cargando filtros de reportes…';
   let catalog;try{catalog=await service.catalog();}catch(e){page.innerHTML=`<p role="alert" class="text-red-700">${esc(e.message)}</p>`;return page;}
-  page.innerHTML=`<div><h2 class="text-xl font-semibold">${detailed?'Reporte detallado de asistencia':'Reporte general de asistencia'}</h2><p class="text-sm text-slate-500 mt-1">Consulta, analiza y descarga los registros de Primaria y Secundaria.</p></div>
+  page.innerHTML=`<div><h2 class="text-xl font-semibold">${detailed?'Reporte detallado de asistencia':'Reporte general de asistencia'}</h2><p class="text-sm text-slate-500 mt-1">${esc(authService.getCurrentUser().rol==='AUXILIAR'?'Consulta, analiza y descarga los registros de Secundaria.':'Consulta, analiza y descarga los registros de Primaria y Secundaria.')}</p></div>
     ${createCard({title:'Criterios del reporte',content:`<form id="report-filters" class="space-y-4"><div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
     <input type="hidden" name="anio_escolar_id" value="${esc(catalog.anio_vigente_id||'')}"><p class="text-sm">Año escolar vigente: <b>${esc(catalog.anios.find(y=>Number(y.id)===Number(catalog.anio_vigente_id))?.anio||'No configurado')}</b></p>
     ${auxiliary?'<input type="hidden" name="formato" value="detallado">':field('formato','Formato del informe',option('general','Reporte general')+option('detallado','Informe detallado de asistencia'))}
     ${field('tipo','Tipo de reporte',option('diario','Diario')+option('mensual','Mensual')+option('rango','Rango de fechas'))}
     <label class="text-sm block">Fecha inicial<input name="fecha_inicio" type="date" class="form-input mt-1" required></label><label class="text-sm block">Fecha final<input name="fecha_fin" type="date" class="form-input mt-1" required></label>
-    ${teacher?'':` ${field('nivel_id','Nivel educativo',option('','Todos los niveles')+catalog.niveles.map(n=>option(n.id,n.nombre)).join(''))}
+    ${teacher?'':` <div ${auxiliary?'hidden':''}>${field('nivel_id','Nivel educativo',option('','Todos los niveles')+catalog.niveles.map(n=>option(n.id,n.nombre)).join(''))}</div>
     ${field('grado_id','Grado',option('','Todos los grados'))}${field('seccion_id','Sección',option('','Todas las secciones'))}
     ${field('estado','Estado de asistencia',option('','Todos los estados')+Object.entries(labels).map(([k,v])=>option(k,v)).join(''))}
     <label class="text-sm block sm:col-span-2">Buscar por nombre, DNI o código<div class="flex gap-2 mt-1"><input name="busqueda" class="form-input" maxlength="100" placeholder="Nombre, DNI o código"><button type="submit" id="report-find" class="student-secondary">Buscar</button></div></label>

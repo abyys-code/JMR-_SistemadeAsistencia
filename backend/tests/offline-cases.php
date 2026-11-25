@@ -8,9 +8,8 @@ check($attendance->save($offBody,$teacher)['guardados']===0,'Respuesta perdida: 
 check($db->query('SELECT * FROM asistencias WHERE matricula_id='.$offlineStudent['matriculas'][0]['id'])->fetch()===$before,'Reintento conserva fechas, autor e historial');
 $offBody['propietario_id']=$aux;rejects(fn()=>$attendance->save($offBody,$teacher),403,'Offline rechaza cambio de cuenta');$offBody['propietario_id']=$teacher;
 rejects(fn()=>$attendance->save($offBody,$aux),403,'Marca offline no modifica permisos de la auxiliar');
-$row=array_values(array_filter($attendance->listing(['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today],$aux)['items'],fn($r)=>(int)$r['matricula_id']===(int)$offlineStudent['matriculas'][0]['id']))[0];
-$correction=$offBody;unset($correction['offline_docente'],$correction['propietario_id']);$correction['registros'][0]['revision']=$row['revision'];$correction['registros'][0]['estado']='FALTA';$attendance->save($correction,$aux);
-rejects(fn()=>$attendance->save($offBody,$teacher),409,'Offline no sobrescribe corrección de auxiliar');
-$row=array_values(array_filter($attendance->listing(['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today],$aux)['items'],fn($r)=>(int)$r['matricula_id']===(int)$offlineStudent['matriculas'][0]['id']))[0];
-$correction['registros'][0]=['matricula_id'=>$row['matricula_id'],'revision'=>$row['revision'],'estado'=>'JUSTIFICADO','motivo'=>'FUT ficticio'];$attendance->save($correction,$aux);
+$row=array_values(array_filter($attendance->listing(['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today],$teacher)['items'],fn($r)=>(int)$r['matricula_id']===(int)$offlineStudent['matriculas'][0]['id']))[0];
+$correction=$offBody;unset($correction['offline_docente'],$correction['propietario_id']);$correction['registros'][0]['revision']=$row['revision'];$correction['registros'][0]['estado']='FALTA';$attendance->save($correction,$teacher);
+rejects(fn()=>$attendance->save($offBody,$teacher),409,'Offline no sobrescribe corrección docente');
+$db->prepare("UPDATE asistencias SET estado='JUSTIFICADO',estado_anterior='FALTA' WHERE id=?")->execute([$row['asistencia_id']]);
 rejects(fn()=>$attendance->save($offBody,$teacher),409,'Offline conserva justificación posterior');

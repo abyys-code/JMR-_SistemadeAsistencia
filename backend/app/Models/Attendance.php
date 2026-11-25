@@ -6,6 +6,7 @@ use App\Core\HttpException;
 use App\Services\StudentInput;
 use App\Services\CurrentSchoolYear;
 use App\Services\QrCapture;
+use App\Services\AuxiliaryScope;
 use PDO;
 use PDOException;
 
@@ -34,7 +35,7 @@ class Attendance extends BaseModel
     public function catalog(int $actorId):array
     {
         $actor=$this->actor($actorId);$teacher=$actor['rol']==='DOCENTE';
-        $sections=$this->rows('SELECT s.id,s.nombre,s.grado_id,g.nombre AS grado,g.nivel_id,n.nombre AS nivel,y.id AS anio_escolar_id FROM secciones s JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN '.SchemaVersion::periods($this->db).' sp ON sp.seccion_id=s.id JOIN anios_escolares y ON y.id=sp.anio_escolar_id'.' WHERE (sp.estado=1 OR y.estado<>1)'.($teacher?' AND '.$this->scope('s.id','y.id'):'').' ORDER BY n.nombre,g.nombre,s.nombre,y.anio DESC',$teacher?[$actorId]:[]);
+        $sections=$this->rows('SELECT s.id,s.nombre,s.grado_id,g.nombre AS grado,g.nivel_id,n.nombre AS nivel,y.id AS anio_escolar_id FROM secciones s JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id JOIN '.SchemaVersion::periods($this->db).' sp ON sp.seccion_id=s.id JOIN anios_escolares y ON y.id=sp.anio_escolar_id'.' WHERE (sp.estado=1 OR y.estado<>1)'.(($teacher?' AND '.$this->scope('s.id','y.id'):($actor['rol']==='AUXILIAR'?' AND g.nivel_id='.(int)AuxiliaryScope::level($this->db):''))).' ORDER BY n.nombre,g.nombre,s.nombre,y.anio DESC',$teacher?[$actorId]:[]);
         $years=$this->rows('SELECT id,anio,fecha_inicio,fecha_fin,estado FROM anios_escolares ORDER BY anio DESC');
         if($teacher){$year=CurrentSchoolYear::find($this->db);$years=$year?[$year]:[];$sections=array_values(array_filter($sections,fn($s)=>$year && (int)$s['anio_escolar_id']===(int)$year['id']));}
         $current=array_values(array_filter($years,fn($y)=>(int)$y['estado']===1&&$y['fecha_inicio']<=date('Y-m-d')&&$y['fecha_fin']>=date('Y-m-d')));
@@ -55,6 +56,7 @@ class Attendance extends BaseModel
     }
     private function checkSection(array $actor,array $context):void
     {
+        if($actor['rol']==='AUXILIAR')AuxiliaryScope::section($this->db,$context['seccion']);
         if($actor['rol']!=='DOCENTE'||!$context['seccion'])return;
         if(!$this->rows('SELECT s.id FROM secciones s WHERE s.id=? AND '.$this->scope('s.id','?'),[$context['seccion']['id'],$context['anio']['id'],$actor['id']]))throw new HttpException('No tienes asignada esta sección en el año escolar seleccionado.',403);
     }
@@ -85,6 +87,7 @@ class Attendance extends BaseModel
         $where=" WHERE m.anio_escolar_id=? AND ((m.estado='MATRICULADO' AND e.estado='ACTIVO' AND DATE(m.fecha_matricula)<=? AND ($end IS NULL OR $end>=?)) OR a.id IS NOT NULL)";
         $params[]=$ctx['fecha'];
         if($ctx['fecha']>=date('Y-m-d')) $where.=" AND e.estado<>'ELIMINADO'";
+        if($actor['rol']==='AUXILIAR'){$where.=' AND n.id=?';$params[]=AuxiliaryScope::level($this->db);}
         if($actor['rol']==='DOCENTE'){$where.=' AND '.$this->scope('s.id','m.anio_escolar_id');$params[]=$actorId;}
         foreach(['nivel_id'=>'n.id','grado_id'=>'g.id','seccion_id'=>'s.id']as$key=>$column)if(!empty($filters[$key])){$where.=" AND $column=?";$params[]=StudentInput::id($filters[$key],$key);}
         $q=StudentInput::text($filters,'q',100,false);
@@ -169,7 +172,7 @@ class Attendance extends BaseModel
         $actor=$this->actor($actorId);if($actor['rol']!=='AUXILIAR')throw new HttpException('No tienes permiso para el control de ingreso.',403);
         $today=date('Y-m-d');$result=['fecha'=>$today,'hora_servidor'=>date('H:i:s'),'servidor_epoch_ms'=>(int)floor(microtime(true)*1000),'zona_horaria'=>date_default_timezone_get(),'habilitado'=>false,'aviso'=>null,'resumen'=>['ingresos'=>0,'presentes'=>0,'tardanzas'=>0]];
         try{$ctx=$this->qrDay();$result['niveles']=[];
-            foreach($this->rows("SELECT id,nombre FROM niveles WHERE LOWER(nombre) IN ('primaria','secundaria') ORDER BY id") as $level){
+            foreach($this->rows("SELECT id,nombre FROM niveles WHERE LOWER(TRIM(nombre))='secundaria' ORDER BY id") as $level){
                 $rules=(new Academic($this->db))->dayRules($today,(int)$level['id']);$schedule=$rules['horario'];
                 $enabled=$rules['control_ingreso']&&$schedule&&$result['hora_servidor']>=$schedule['hora_entrada']&&$result['hora_servidor']<$schedule['hora_cierre_asistencia'];
                 $result['niveles'][]=['id'=>(int)$level['id'],'nombre'=>$level['nombre'],'horario'=>$schedule,'control_ingreso'=>$rules['control_ingreso'],'habilitado'=>$enabled,'aviso'=>$enabled?'Ingreso habilitado':($schedule?'Fuera del horario de ingreso configurado.':$rules['aviso'])];
@@ -219,6 +222,7 @@ class Attendance extends BaseModel
             if($capture['id']){
                 $saved=$this->rows('SELECT * FROM operaciones_qr WHERE operacion_id=? FOR UPDATE',[$capture['id']]);
                 if($saved){$op=$saved[0];if((int)$op['usuario_id']!==$actorId||!hash_equals($op['codigo_hash'],$digest)||$op['capturado_en']!==$capture['capture']->format('Y-m-d H:i:s.v'))throw new HttpException('El identificador ya pertenece a otra lectura.',409);
+                    if(!$this->rows('SELECT a.id FROM asistencias a JOIN matriculas m ON m.id=a.matricula_id JOIN secciones s ON s.id=m.seccion_id JOIN grados g ON g.id=s.grado_id WHERE a.id=? AND g.nivel_id=?',[$op['asistencia_id'],AuxiliaryScope::level($this->db)]))throw new HttpException('Estudiante pertenece a Primaria — asistencia gestionada por docente de aula',422,['codigo'=>'NIVEL_PRIMARIA']);
                     return json_decode($op['resultado_json'],true,512,JSON_THROW_ON_ERROR)+['recuperado'=>true];}
             }
             QrCapture::validate($capture);
@@ -247,7 +251,7 @@ class Attendance extends BaseModel
         $query=StudentInput::text($input,'q',100);if(mb_strlen($query)<2)throw new HttpException('Escribe al menos dos caracteres para buscar.');
         $ctx=$this->qrDay();$params=[$ctx['anio']['id'],$ctx['fecha']];
         $end=SchemaVersion::end($this->db);
-        $where="($end IS NULL OR $end>=CURRENT_DATE) AND m.anio_escolar_id=? AND DATE(m.fecha_matricula)<=? AND m.estado='MATRICULADO' AND e.estado='ACTIVO' AND LOWER(n.nombre) IN ('primaria','secundaria')";
+        $where="($end IS NULL OR $end>=CURRENT_DATE) AND m.anio_escolar_id=? AND DATE(m.fecha_matricula)<=? AND m.estado='MATRICULADO' AND e.estado='ACTIVO' AND LOWER(TRIM(n.nombre))='secundaria'";
         foreach(preg_split('/\s+/u',trim($query)) as $part){$value='%'.str_replace(['!','%','_'],['!!','!%','!_'],$part).'%';$where.=" AND (CONCAT(p.nombres,' ',p.apellidos) LIKE ? ESCAPE '!' OR p.numero_documento LIKE ? ESCAPE '!' OR e.codigo_estudiante LIKE ? ESCAPE '!')";array_push($params,$value,$value,$value);}
         $items=$this->rows("SELECT e.id,p.nombres,p.apellidos,p.numero_documento,e.codigo_estudiante,n.nombre AS nivel,g.nombre AS grado,s.nombre AS seccion FROM matriculas m JOIN estudiantes e ON e.id=m.estudiante_id JOIN personas p ON p.id=e.persona_id JOIN secciones s ON s.id=m.seccion_id JOIN grados g ON g.id=s.grado_id JOIN niveles n ON n.id=g.nivel_id WHERE $where ORDER BY p.apellidos,p.nombres,e.id LIMIT 31",$params);
         return ['items'=>array_slice($items,0,30),'hay_mas'=>count($items)>30];
@@ -256,10 +260,10 @@ class Attendance extends BaseModel
     {
             $students=$this->rows('SELECT e.id,e.estado,p.nombres,p.apellidos FROM estudiantes e JOIN personas p ON p.id=e.persona_id WHERE e.id=? FOR UPDATE',[$studentId]);
             if(!$students||$students[0]['estado']!=='ACTIVO')throw new HttpException('El estudiante está inactivo; no se puede registrar el ingreso.',409);
-            $matriculas=$this->rows("SELECT m.id,m.seccion_id,m.fecha_matricula FROM matriculas m WHERE m.estudiante_id=? AND m.anio_escolar_id=? AND m.estado='MATRICULADO' AND (".SchemaVersion::end($this->db)." IS NULL OR ".SchemaVersion::end($this->db).">=CURRENT_DATE) FOR UPDATE",[$studentId,$ctx['anio']['id']]);
+            $matriculas=$this->rows("SELECT m.id,m.seccion_id,m.fecha_matricula FROM matriculas m WHERE m.estudiante_id=? AND m.anio_escolar_id=? AND m.estado='MATRICULADO' AND (".SchemaVersion::end($this->db)." IS NULL OR ".SchemaVersion::end($this->db).">=?) AND DATE(m.fecha_matricula)<=? FOR UPDATE",[$studentId,$ctx['anio']['id'],$ctx['fecha'],$ctx['fecha']]);
             if(count($matriculas)!==1||substr($matriculas[0]['fecha_matricula'],0,10)>$ctx['fecha'])throw new HttpException('El estudiante no tiene una matrícula vigente para hoy.',409);
             $m=$matriculas[0];$ctx=$this->context(['anio_escolar_id'=>$ctx['anio']['id'],'fecha'=>$ctx['fecha'],'seccion_id'=>$m['seccion_id']],true);
-            if(!in_array(mb_strtolower(trim($ctx['seccion']['nivel'])),['primaria','secundaria'],true))throw new HttpException('Nivel sin procedimiento de ingreso definido.',409);
+            if((int)$ctx['seccion']['nivel_id']!==AuxiliaryScope::level($this->db))throw new HttpException('Estudiante pertenece a Primaria — asistencia gestionada por docente de aula',422,['codigo'=>'NIVEL_PRIMARIA']);
             $existing=$this->rows('SELECT id,estado,hora_ingreso,tipo_registro FROM asistencias WHERE matricula_id=? AND calendario_escolar_id=? FOR UPDATE',[$m['id'],$ctx['jornada']['id']]);
             $student=['id'=>$studentId,'nombre'=>$students[0]['nombres'].' '.$students[0]['apellidos'],'grado'=>$ctx['seccion']['grado'],'seccion'=>$ctx['seccion']['nombre']];
             if($existing)return ['asistencia_id'=>(int)$existing[0]['id'],'duplicado'=>true,'estudiante'=>$student,'estado'=>self::state($existing[0]['estado']),'hora_ingreso'=>$existing[0]['hora_ingreso'],'tipo_registro'=>$existing[0]['tipo_registro']];

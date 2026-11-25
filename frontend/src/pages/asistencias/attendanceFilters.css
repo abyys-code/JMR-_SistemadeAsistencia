@@ -40,3 +40,18 @@
 @media (max-width: 639px) {
   .attendance-filter-panel { padding: 9px; }
 }
+
+#attendance-filters.attendance-filters-auxiliary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+}
+.attendance-filter-panel-auxiliary { container-type: inline-size; overflow-x: visible; }
+.attendance-grade-disclosure { border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.attendance-grade-disclosure > summary { cursor: pointer; padding: 12px 16px; color: var(--color-brand); font-size: 14px; font-weight: 600; }
+.attendance-grade-disclosure #attendance-navigation { padding: 0 16px 16px; }
+@container (min-width: 620px) {
+  #attendance-filters.attendance-filters-auxiliary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (min-width: 900px) {
+  #attendance-filters.attendance-filters-auxiliary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

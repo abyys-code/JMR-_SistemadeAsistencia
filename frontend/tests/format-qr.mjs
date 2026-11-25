@@ -16,5 +16,5 @@ const token='SIGACE1.'+createHash('sha256').update('muestra de impresion QR inst
 const png=new Uint8Array(await QRCode.toBuffer(token,{errorCorrectionLevel:'M',margin:4,scale:10}));
 const names=['José Luis Quispe Rojas','María de los Ángeles Fernández de la Cruz Huamán','Valeria Núñez','Mateo & Lucía <Prueba>'];
 const entries=Array.from({length:25},(_,i)=>({name:names[i%names.length]+' '+(i+1),png}));
-const doc=buildQrDocument(entries);assert.ok((await doc.arrayBuffer()).byteLength>1000);
+const doc=await buildQrDocument(entries);assert.ok((await doc.arrayBuffer()).byteLength>1000);
 console.log('PASS: fechas sin desplazamiento de día, formato peruano, validación bisiesta, nombre PNG seguro y documento de 25 códigos.');

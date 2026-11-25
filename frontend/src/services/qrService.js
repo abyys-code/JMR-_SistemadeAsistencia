@@ -1,7 +1,7 @@
 import { api } from './api.js';
 export const qrService={
-  student:id=>api.get(`/estudiantes/qr?id=${encodeURIComponent(id)}`),
-  manage:(id,action,revision,motivo)=>api.post(`/estudiantes/qr/${action}?id=${encodeURIComponent(id)}`,{revision,motivo}),
+  student:(id,year)=>api.get(`/estudiantes/qr?${new URLSearchParams({id,...(year?{anio_escolar_id:year}:{})})}`),
+  manage:(id,action,revision,motivo,year)=>api.post(`/estudiantes/qr/${action}?${new URLSearchParams({id,...(year?{anio_escolar_id:year}:{})})}`,{revision,motivo}),
   status:()=>api.get('/control-qr'),
   statistics:()=>api.get('/control-qr?estadisticas=1'),
   scan:(token,operation={})=>api.post('/control-qr',{token,...operation},{timeoutMs:12000}),
