@@ -24,11 +24,11 @@ document.querySelector('#start').onclick=async()=>{try{
  await scan('PRESENTE');assert(heard.length===1&&heard[0].includes('presente_registro'),'MP3 presente');
  await scan('TARDANZA');assert(heard.length===2&&heard[1].includes('tardanza_registro'),'MP3 tardanza');
  await scan('ERROR');assert(heard.length===3&&heard[2].includes('error_registro'),'MP3 error');
- await scan('DUPLICATE');assert(heard.length===3,'Duplicado silencioso');
- await scan('PENDING');assert(heard.length===3,'Pendiente silencioso');
+ await scan('DUPLICATE');assert(heard.length===4&&heard[3].includes('error_registro'),'Duplicado reproduce sonido de error');
+ await scan('PENDING');assert(heard.length===4,'Pendiente silencioso');
  const key=`sigae:qr-queue:v1:${user}`,pending=JSON.parse(localStorage.getItem(key)).find(e=>!e.error);assert(pending,'Cola persistida');
- mode='PRESENTE';window.dispatchEvent(new Event('online'));await until(()=>heard.length===4);assert(heard[3].includes('presente_registro'),'Confirmación posterior');
- const after=JSON.parse(localStorage.getItem(key));assert(!after.some(e=>e.id===pending.id),'Operación confirmada retirada');window.dispatchEvent(new Event('online'));await wait(200);assert(heard.length===4,'Sin audio repetido al sincronizar');
+ mode='PRESENTE';window.dispatchEvent(new Event('online'));await until(()=>heard.length===5);assert(heard[4].includes('presente_registro'),'Confirmación posterior');
+ const after=JSON.parse(localStorage.getItem(key));assert(!after.some(e=>e.id===pending.id),'Operación confirmada retirada');window.dispatchEvent(new Event('online'));await wait(200);assert(heard.length===5,'Sin audio repetido al sincronizar');
  await wait(3100);assert(clips.every(a=>a.paused),'Límite de reproducción');
  const durations=clips.map(a=>({file:a.src.split('/').at(-1),duration:a.duration}));assert(durations.every(a=>Number.isFinite(a.duration)),'Tres MP3 decodificados');
  document.querySelector('#result').textContent='PASS: MP3 reales, gesto, estados, error, duplicados, pendiente, sincronización y límite 3s. '+JSON.stringify(durations);

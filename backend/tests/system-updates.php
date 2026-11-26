@@ -36,6 +36,7 @@ $accounts=[];foreach(['ADMINISTRADOR','AUXILIAR','DOCENTE'] as $role){$person=$i
 $admin=$accounts['ADMINISTRADOR']['id'];$aux=$accounts['AUXILIAR']['id'];$teacher=$accounts['DOCENTE']['id'];$academic=new Academic($db);$students=new Student($db);$users=new User($db);$attendance=new Attendance($db);$reports=new AttendanceReport($db);
 $today=date('Y-m-d');$year=$academic->save('anios_escolares',['anio'=>(int)date('Y'),'fecha_inicio'=>date('Y').'-01-01','fecha_fin'=>date('Y').'-12-31','estado'=>1],$admin);
 $primary=(int)$db->query("SELECT id FROM niveles WHERE nombre='Primaria'")->fetchColumn();$secondary=(int)$db->query("SELECT id FROM niveles WHERE nombre='Secundaria'")->fetchColumn();
+rejects(fn()=>$academic->save('configuracion_horarios',['anio_escolar_id'=>$year['id'],'nivel_id'=>$primary,'fecha_inicio'=>$today,'fecha_fin'=>$today,'hora_entrada'=>'07:00','hora_limite_tolerancia'=>'08:00','hora_cierre_asistencia'=>'09:00'],$admin),422,'No se crean horarios de ingreso para Primaria');
 $grade=(int)$db->query('SELECT id FROM grados WHERE nivel_id='.$primary.' ORDER BY id LIMIT 1')->fetchColumn();$secGrade=(int)$db->query('SELECT id FROM grados WHERE nivel_id='.$secondary.' ORDER BY id LIMIT 1')->fetchColumn();
 $section=$academic->save('secciones',['grado_id'=>$grade,'nombre'=>'A','anio_escolar_id'=>$year['id']],$admin);$other=$academic->save('secciones',['grado_id'=>$grade,'nombre'=>'B','anio_escolar_id'=>$year['id']],$admin);$sec=$academic->save('secciones',['grado_id'=>$secGrade,'nombre'=>'A','anio_escolar_id'=>$year['id']],$admin);
 check(count($students->catalog()['secciones_periodos'])===3,'Secciones vinculadas solo al periodo configurado');
@@ -61,12 +62,33 @@ rejects(fn()=>$attendance->save($body,$aux),403,'Auxiliar no registra Primaria')
 rejects(fn()=>$attendance->listing(['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today],$aux),403,'Auxiliar no consulta Primaria');
 $attendance->save($body,$teacher);
 $record=array_values(array_filter($attendance->listing(['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today],$teacher)['items'],fn($r)=>(int)$r['matricula_id']===(int)$first['matriculas'][0]['id']))[0];
-$db->prepare("UPDATE asistencias SET estado='JUSTIFICADO',estado_anterior='FALTA' WHERE id=?")->execute([$record['asistencia_id']]);
+$justify=['anio_escolar_id'=>$year['id'],'seccion_id'=>$section['id'],'fecha'=>$today,'registros'=>[['matricula_id'=>$first['matriculas'][0]['id'],'estado'=>'JUSTIFICADO','revision'=>$record['revision'],'motivo'=>'Motivo de prueba']]];
+$withoutAbsence=$justify;$withoutAbsence['registros'][0]['matricula_id']=$second['matriculas'][0]['id'];$withoutAbsence['registros'][0]['revision']=null;rejects(fn()=>$attendance->save($withoutAbsence,$teacher),409,'Justificación exige falta previamente registrada');
+$stale=$justify;$stale['registros'][0]['revision']=str_repeat('0',64);rejects(fn()=>$attendance->save($stale,$teacher),409,'Justificación rechaza revisión desactualizada');
+$wrongSection=$justify;$wrongSection['seccion_id']=$other['id'];rejects(fn()=>$attendance->save($wrongSection,$teacher),403,'Docente no justifica en sección no asignada');
+rejects(fn()=>$attendance->save(array_replace($justify,['offline_docente'=>true,'propietario_id'=>$teacher]),$teacher),403,'Docente no justifica sin conexión');
+$emptyReason=$justify;$emptyReason['registros'][0]['motivo']='';rejects(fn()=>$attendance->save($emptyReason,$teacher),422,'Justificación requiere motivo');
+check($attendance->save($justify,$teacher)['guardados']===1,'Docente justifica falta confirmada de Primaria');
+check((int)$db->query('SELECT COUNT(*) FROM justificaciones WHERE asistencia_id='.(int)$record['asistencia_id'])->fetchColumn()===1,'Justificación conserva motivo y autor');
 check((int)$db->query('SELECT COUNT(*) FROM asistencias')->fetchColumn()===1&&$db->query('SELECT estado_anterior FROM asistencias')->fetchColumn()==='FALTA','Historial de asistencia de Primaria se conserva');
 $secStudent=$students->create(['estudiante'=>array_replace($student,['numero_documento'=>'80000012','tiene_discapacidad'=>null,'tipo_discapacidad'=>null]),'matricula'=>['anio_escolar_id'=>$year['id'],'nivel_id'=>$secondary,'grado_id'=>$secGrade,'seccion_id'=>$sec['id']]]);
-$academic->save('configuracion_horarios',['anio_escolar_id'=>$year['id'],'nivel_id'=>$secondary,'fecha_inicio'=>$today,'fecha_fin'=>$today,'hora_entrada'=>'00:00','hora_limite_tolerancia'=>'00:30','hora_cierre_asistencia'=>'23:59:59'],$admin);
+$scheduleToday=$academic->save('configuracion_horarios',['anio_escolar_id'=>$year['id'],'nivel_id'=>$secondary,'fecha_inicio'=>$today,'fecha_fin'=>$today,'hora_entrada'=>'00:00','hora_limite_tolerancia'=>'00:30','hora_cierre_asistencia'=>'23:59:59'],$admin);
+rejects(fn()=>$academic->save('configuracion_horarios',array_replace($scheduleToday,['nivel_id'=>$primary]),$admin,$scheduleToday['id']),422,'No se traslada un horario a Primaria');
 $attendance->save(['anio_escolar_id'=>$year['id'],'seccion_id'=>$sec['id'],'fecha'=>$today,'registros'=>[['matricula_id'=>$secStudent['matriculas'][0]['id'],'estado'=>'TARDANZA','hora_ingreso'=>'00:31','revision'=>null]]],$aux);
+$secRow=$attendance->listing(['anio_escolar_id'=>$year['id'],'seccion_id'=>$sec['id'],'fecha'=>$today],$teacher)['items'][0];
+rejects(fn()=>$attendance->save(['anio_escolar_id'=>$year['id'],'seccion_id'=>$sec['id'],'fecha'=>$today,'registros'=>[['matricula_id'=>$secStudent['matriculas'][0]['id'],'estado'=>'JUSTIFICADO','revision'=>$secRow['revision'],'motivo'=>'Prueba']]],$teacher),403,'Justificación docente no se extiende a Secundaria');
 check((int)$db->query('SELECT COUNT(*) FROM asistencias')->fetchColumn()===2,'Docente registra Primaria y auxiliar registra Secundaria');
+rejects(fn()=>$academic->save('configuracion_horarios',array_replace($scheduleToday,['hora_limite_tolerancia'=>'00:31']),$admin,$scheduleToday['id']),409,'Horas del horario de hoy protegidas');
+if($today<$year['fecha_fin']){
+    $tomorrow=date('Y-m-d',strtotime($today.' +1 day'));
+    $extended=$academic->save('configuracion_horarios',array_replace($scheduleToday,['fecha_fin'=>$tomorrow]),$admin,$scheduleToday['id']);
+    check($extended['fecha_fin']===$tomorrow,'Ampliar extremo futuro conserva asistencia histórica');
+    rejects(fn()=>$academic->save('configuracion_horarios',array_replace($extended,['fecha_inicio'=>$tomorrow]),$admin,$extended['id']),409,'No retirar cobertura del día actual');
+    rejects(fn()=>$academic->save('configuracion_horarios',$scheduleToday,$admin,$scheduleToday['id']),409,'Revisión obsoleta de horario rechazada');
+    rejects(fn()=>$academic->save('configuracion_horarios',array_replace($scheduleToday,['fecha_inicio'=>$tomorrow,'fecha_fin'=>$tomorrow]),$admin),409,'Extremos compartidos se solapan');
+    $scheduleToday=$academic->save('configuracion_horarios',array_replace($extended,['fecha_fin'=>$today]),$admin,$extended['id']);
+    check($scheduleToday['fecha_fin']===$today&&(int)$db->query('SELECT COUNT(*) FROM asistencias')->fetchColumn()===2,'Reducir extremo futuro conserva asistencias');
+}
 $auxActor=['rol'=>'AUXILIAR','id'=>$aux];
 $scope=\App\Services\AuxiliaryScope::level($db);check($scope===$secondary,'Política resuelve Secundaria');
 rejects(fn()=>\App\Services\AuxiliaryScope::student($db,(int)$first['estudiante']['id'],$year['id']),403,'Ficha Primaria denegada');
@@ -78,6 +100,7 @@ check($students->listing(['anio_escolar_id'=>$year['id']],true)['total']===0,'Pa
 $db->prepare("UPDATE matriculas SET estado='MATRICULADO' WHERE id=?")->execute([$secStudent['matriculas'][0]['id']]);
 check(count($attendance->catalog($aux)['secciones'])===1,'Catálogo auxiliar solo incluye Secundaria');
 $filter=['anio_escolar_id'=>$year['id'],'fecha_inicio'=>$today,'fecha_fin'=>$today];$scopedReport=$reports->listing($filter,'detallado',$auxActor);check(count($scopedReport['items'])===1&&count($scopedReport['padron'])===1,'Reporte auxiliar excluye Primaria');$general=$reports->listing($filter);$detail=$reports->listing($filter,'detallado');
+check(count(array_filter($detail['items'],fn($r)=>(int)$r['matricula_id']===(int)$first['matriculas'][0]['id']&&$r['motivo_justificacion']==='Motivo de prueba'))===1,'Reporte detallado incluye el motivo de justificación');
 check($general['resumen']['registros']===2&&$general['resumen']['estados']['JUSTIFICADO']===1&&$general['resumen']['estados']['FALTA']===0,'Consolidado cuenta el estado actualizado una sola vez');
 check(count($detail['matrices'])===2&&count($detail['padron'])===3,'Detalle incluye padrón con alumnos sin registro y sus aulas');
 foreach([$general,$detail] as $report){$pdf=(new ReportPdf())->build($report);check(str_starts_with($pdf,'%PDF-1.4')&&str_contains($pdf,'startxref'),'Exportación PDF válida: '.$report['vista']);$bytes=(new ReportWorkbook())->build($report);$tmp=tempnam(sys_get_temp_dir(),'sigae_export_');file_put_contents($tmp,$bytes);$zip=new ZipArchive();check($zip->open($tmp)===true&&$zip->locateName('xl/workbook.xml')!==false,'Excel contiene estructura XLSX: '.$report['vista']);$zip->close();unlink($tmp);}
@@ -93,6 +116,14 @@ check($issued['token']===$refreshed['token']&&$issued['qr']['id']===$refreshed['
 rejects(fn()=>$qr->manage($second['estudiante']['id'],'regenerar',['revision'=>$refreshed['revision']],$admin),422,'Regeneración retirada de las operaciones permitidas');
 $httpImport=xlsx([['DNI','Apellidos y nombres','Nivel','Grado','Seccion'],['82000090','Archivo, Ficticio HTTP','Primaria','1','A']]);copy($httpImport,__DIR__.'/../../.temp/system-import.xlsx');unlink($httpImport);
 $future=(int)date('Y')+1;$futureYear=$academic->save('anios_escolares',['anio'=>$future,'fecha_inicio'=>"$future-01-01",'fecha_fin'=>"$future-12-31",'estado'=>1],$admin);
+$futureSchedule=$academic->save('configuracion_horarios',['anio_escolar_id'=>$futureYear['id'],'nivel_id'=>$secondary,'fecha_inicio'=>"$future-03-10",'fecha_fin'=>"$future-03-20",'hora_entrada'=>'07:00','hora_limite_tolerancia'=>'08:00','hora_cierre_asistencia'=>'09:00'],$admin);
+$futureSchedule=$academic->save('configuracion_horarios',array_replace($futureSchedule,['fecha_inicio'=>"$future-03-05",'fecha_fin'=>"$future-03-25"]),$admin,$futureSchedule['id']);
+check($futureSchedule['fecha_inicio']==="$future-03-05"&&$futureSchedule['fecha_fin']==="$future-03-25",'Ampliar ambos extremos futuros');
+$futureSchedule=$academic->save('configuracion_horarios',array_replace($futureSchedule,['fecha_inicio'=>"$future-03-10",'fecha_fin'=>"$future-03-20"]),$admin,$futureSchedule['id']);
+check($futureSchedule['fecha_inicio']==="$future-03-10"&&$futureSchedule['fecha_fin']==="$future-03-20",'Reducir ambos extremos futuros');
+$neighbor=$academic->save('configuracion_horarios',array_replace($futureSchedule,['fecha_inicio'=>"$future-03-21",'fecha_fin'=>"$future-03-30"]),$admin);
+rejects(fn()=>$academic->save('configuracion_horarios',array_replace($futureSchedule,['fecha_fin'=>"$future-03-21"]),$admin,$futureSchedule['id']),409,'Edición no invade horario consecutivo');
+check($neighbor['fecha_inicio']==="$future-03-21",'Periodos consecutivos permitidos');
 check((int)$db->query('SELECT COUNT(*) FROM grados')->fetchColumn()===11,'Nuevo año reutiliza once grados sin duplicarlos');
 $catalog=$academic->catalog();$configuration=array_map(fn($g)=>['id'=>$g['id'],'A'=>false,'B'=>false],$catalog['grados']);
 // INSERT ... SELECT does not guarantee the same generated grade IDs across engines.

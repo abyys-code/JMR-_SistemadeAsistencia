@@ -109,7 +109,7 @@ export async function renderControlQrPage(){
       // Remove durably before playing a sound; replayed confirmations are shown once on this device.
       queue.remove(entry.id);if(disposed)return;offline=false;
       refreshStats(true);
-      if(!data.duplicado)tone(data.estado);
+      tone(data.duplicado?'ERROR':data.estado);
       clearAttempt(entry);result.dataset.outcome=data.duplicado?'duplicate':'success';
       const color=data.duplicado?'text-amber-700':data.estado==='TARDANZA'?'text-amber-800':'text-emerald-700';
       result.innerHTML=`<span class="text-3xl ${color}" aria-hidden="true">${data.duplicado?'↻':'✓'}</span><p class="text-xs tracking-widest text-slate-500 mt-3">${data.duplicado?'YA REGISTRADO':'INGRESO CONFIRMADO'}</p><h2 class="font-semibold text-xl mt-3 break-words">${esc(data.estudiante.nombre)}</h2><p class="text-sm text-slate-500 mt-2">${esc(data.estudiante.grado)} · Sección ${esc(data.estudiante.seccion)}</p><div class="grid grid-cols-2 gap-5 border-t border-slate-200 w-full mt-5 pt-4 text-sm"><p>Hora de ingreso<b class="block mt-1">${esc(data.hora_ingreso?.slice(11)||'Sin hora de ingreso')}</b></p><p>Estado<b class="block mt-1 ${color}">${esc(data.estado)}</b></p></div>`;

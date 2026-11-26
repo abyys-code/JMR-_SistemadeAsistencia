@@ -3,7 +3,9 @@
 if(!preg_match('/^sigae_test_updates_/',(string)$db->query('SELECT DATABASE()')->fetchColumn()))throw new RuntimeException('Isolated DB required');
 $received=microtime(true);$captureText=gmdate('Y-m-d\TH:i:s',time()-120).'.000Z';$uuid=fn()=>bin2hex(random_bytes(4)).'-'.bin2hex(random_bytes(2)).'-4'.bin2hex(random_bytes(2))[0].'ab-8abc-'.bin2hex(random_bytes(6));
 $priorSchedule=$db->query('SELECT * FROM configuracion_horarios WHERE anio_escolar_id='.(int)$year['id'].' AND nivel_id='.$primary)->fetchAll();
-$academic->save('configuracion_horarios',['anio_escolar_id'=>$year['id'],'nivel_id'=>$primary,'fecha_inicio'=>$today,'fecha_fin'=>$today,'hora_entrada'=>'00:00','hora_limite_tolerancia'=>date('H:i:s',time()-60),'hora_cierre_asistencia'=>'23:59:59'],$admin);
+$db->prepare('INSERT INTO configuracion_horarios(anio_escolar_id,nivel_id,fecha_inicio,fecha_fin,hora_entrada,hora_limite_tolerancia,hora_cierre_asistencia) VALUES (?,?,?,?,?,?,?)')->execute([$year['id'],$primary,$today,$today,'00:00:00',date('H:i:s',time()-60),'23:59:59']);
+$legacyId=(int)$db->lastInsertId();$legacy=$academic->detail('configuracion_horarios',$legacyId);
+check($academic->save('configuracion_horarios',$legacy,$admin,$legacyId)['id']===$legacy['id'],'Horario previo de Primaria se conserva compatible');
 $rules=$academic->dayRules($today,$primary);check($rules['control_ingreso']&&!$rules['cierre_automatico_configurado']&&$rules['registro_manual'],'Primaria habilita ingreso QR sin cerrar listas docentes');
 $newQrStudent=$students->create(['estudiante'=>array_replace($student,['numero_documento'=>'83900001']),'matricula'=>$enroll]);$sid=$newQrStudent['estudiante']['id'];$mid=$newQrStudent['matriculas'][0]['id'];
 $issue=$qr->manage($sid,'generar',['revision'=>$qr->detail($sid)['revision']],$admin);

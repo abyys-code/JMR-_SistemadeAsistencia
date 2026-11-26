@@ -144,7 +144,7 @@ class Attendance extends BaseModel
                 if($offline&&$old&&self::state($old['estado'])===$entry['estado']&&in_array($entry['estado'],['PRESENTE','TARDANZA','FALTA'],true)&&!$this->rows('SELECT id FROM justificaciones WHERE asistencia_id=?',[$old['id']]))continue;
                 if(($old&&($entry['revision']===null||!hash_equals($this->revision($old),$entry['revision'])))||(!$old&&$entry['revision']!==null))throw new HttpException('La asistencia cambió o ya fue registrada. Recarga la lista antes de guardar.',409);
                 $previous=$old?self::state($old['estado']):null;$state=$entry['estado'];
-                if($actor['rol']==='DOCENTE'&&$state==='JUSTIFICADO')throw new HttpException('El docente puede marcar presente, tardanza o falta. Las justificaciones existentes se conservan.',403);
+                if($actor['rol']==='DOCENTE'&&$state==='JUSTIFICADO'&&($offline||mb_strtolower(trim($ctx['seccion']['nivel']??''))!=='primaria'))throw new HttpException('La justificación docente solo se registra en línea para Primaria.',403);
                 if($old&&$previous===$state)continue;
                 if($old&&($previous==='JUSTIFICADO'||$this->rows('SELECT id FROM justificaciones WHERE asistencia_id=?',[$old['id']])))throw new HttpException('La asistencia tiene una justificación. Se conserva su historial y no se modifica desde esta lista.',409);
                 if($actor['rol']==='DOCENTE' && !$permissions['marcar'])throw new HttpException('No tienes permiso para registrar esta sección.',403);
