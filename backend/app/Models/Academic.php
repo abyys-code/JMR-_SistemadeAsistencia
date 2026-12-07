@@ -147,13 +147,16 @@ class Academic extends BaseModel
         if($outside){$sql.=' AND (c.fecha<? OR c.fecha>?)';$params[]=$outside['fecha_inicio'];$params[]=$outside['fecha_fin'];}
         return (bool)$this->rows($sql.' LIMIT 1',$params);
     }
-    private function validateScheduleChange(array $old,array $data): void
+    private function validateScheduleChange(?array $old,array $data): void
     {
+        if(!$old){
+            if($this->scheduleAttendance($data))throw new HttpException('Las fechas del nuevo horario ya tienen asistencias registradas.',409);
+            return;
+        }
         $sameScope=(int)$old['anio_escolar_id']===(int)$data['anio_escolar_id']&&(int)$old['nivel_id']===(int)$data['nivel_id'];
         $today=date('Y-m-d');
         $oldToday=$old['fecha_inicio']<=$today&&$today<=$old['fecha_fin'];
         $newToday=$data['fecha_inicio']<=$today&&$today<=$data['fecha_fin'];
-        if($oldToday!==$newToday||(!$sameScope&&($oldToday||$newToday)))throw new HttpException('No se puede modificar la cobertura del horario para el día actual.',409);
         $hoursChanged=false;
         foreach(['hora_entrada','hora_limite_tolerancia','hora_cierre_asistencia'] as $key)if($old[$key]!==$data[$key])$hoursChanged=true;
         if($hoursChanged&&($oldToday||$newToday))throw new HttpException('No se pueden modificar las horas de un horario vigente hoy.',409);
@@ -174,7 +177,7 @@ class Academic extends BaseModel
                 }
                 // El bloqueo compartido de roles + el año serializan la comprobación del intervalo.
                 if($this->rows('SELECT id FROM configuracion_horarios WHERE anio_escolar_id=? AND nivel_id=? AND fecha_inicio<=? AND fecha_fin>=? AND id<>? FOR UPDATE',[$data['anio_escolar_id'],$data['nivel_id'],$data['fecha_fin'],$data['fecha_inicio'],$id??0]))throw new HttpException('Ya existe un horario para ese nivel y parte de esa vigencia.',409);
-                if($old)$this->validateScheduleChange($old,$data);
+                $this->validateScheduleChange($old,$data);
             } elseif($table==='calendario_escolar' && $old) {
                 $used=$this->rows('SELECT id FROM asistencias WHERE calendario_escolar_id=? LIMIT 1',[$id]);
                 if($used && ($data['fecha']!==$old['fecha']||$data['modalidad']!==$old['modalidad']||$data['anio_escolar_id']!==(int)$old['anio_escolar_id']))throw new HttpException('La jornada tiene asistencias. No se puede cambiar su fecha, año ni modalidad.',409);
